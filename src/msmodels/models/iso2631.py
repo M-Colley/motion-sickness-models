@@ -60,7 +60,7 @@ def msdv_xyz() -> SicknessModel:
             "squares. This is common practice in road-vehicle studies. ISO 2631-1 defines "
             "W_f for the vertical axis only, so the horizontal use is an extrapolation."
         ),
-        status=VERIFIED,
+        status=ADAPTED,
     )
 
 

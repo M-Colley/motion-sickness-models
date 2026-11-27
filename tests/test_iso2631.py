@@ -8,7 +8,9 @@ from msmodels import filters
 from msmodels.models.iso2631 import msdv
 
 # ISO 2631-1:1997 Table 3, W_f factors x 1000 at nominal one-third-octave
-# centre frequencies.
+# centre frequencies. The values were transcribed without access to the
+# standard document and agree with a table computed independently from the
+# filter constants in Rimell and Mansfield (2007).
 WF_TABLE = {
     0.02: 24.2,
     0.025: 37.7,
@@ -38,18 +40,14 @@ WF_TABLE = {
 
 
 def test_wf_matches_iso_table():
-    # The standard tabulates the weighting at the exact band centres 10^(n/10).
-    n = np.arange(-17, 7)
-    exact = 10.0 ** (n / 10.0)
-    calc = np.abs(filters.frequency_response(filters.iso2631_wf_zpk(), exact)) * 1000.0
+    """The analog prototype reproduces all 24 tabulated factors at the nominal band centres."""
+    nominal = np.array(list(WF_TABLE))
     ref = np.array(list(WF_TABLE.values()))
-    # Nominal and exact centre frequencies differ by up to 1.2 %, and the table
-    # is rounded to three digits. On the steep skirts this allows a few percent.
-    assert np.max(np.abs(calc / ref - 1.0)) < 0.04
-    # Where nominal and exact frequencies coincide the match is tight.
-    for f in (0.1, 1.0):
-        h = np.abs(filters.frequency_response(filters.iso2631_wf_zpk(), f))[0] * 1000.0
-        assert h == pytest.approx(WF_TABLE[f], rel=2e-3)
+    calc = np.abs(filters.frequency_response(filters.iso2631_wf_zpk(), nominal)) * 1000.0
+    rel = np.abs(calc / ref - 1.0)
+    # The table is rounded to three significant digits.
+    assert rel.max() < 0.012
+    assert np.median(rel) < 0.002
 
 
 def test_wf_peak_location():

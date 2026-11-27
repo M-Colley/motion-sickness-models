@@ -150,3 +150,13 @@ def test_list_models_metadata():
     assert infos["iso2631_msdv_z"].status == "verified"
     assert infos["svc6dof_in1_msi"].requires == ("acc", "gravity", "gyro")
     assert all(i.references for i in infos.values())
+
+
+@pytest.mark.parametrize("acc", ACCUMULATORS, ids=lambda a: type(a).__name__)
+def test_batched_run_equals_row_by_row(acc):
+    rng = np.random.default_rng(1)
+    drive = np.abs(rng.standard_normal((3, 500)))
+    batch, _ = acc.run(drive, 10.0)
+    for i in range(3):
+        single, _ = acc.run(drive[i], 10.0)
+        assert np.allclose(batch[i], single, rtol=1e-12, atol=1e-12)

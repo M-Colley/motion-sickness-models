@@ -2,6 +2,8 @@
 
 Each accumulator is a frozen dataclass with published defaults, declared
 fitting bounds, and a ``run`` method that can continue from a saved state.
+Time runs along the last axis, so a drive of shape ``(batch, n)`` simulates a
+batch of exposures in one call.
 """
 
 from __future__ import annotations
@@ -17,9 +19,11 @@ from .base import Accumulator, Scale, param
 
 
 def _sos_run(sos: np.ndarray, x: np.ndarray, zi: np.ndarray | None) -> tuple[np.ndarray, Any]:
+    """Filter along the last axis from rest or from a saved state."""
+    x = np.asarray(x, dtype=float)
     if zi is None:
-        zi = np.zeros((sos.shape[0], 2))
-    return signal.sosfilt(sos, x, zi=zi)
+        zi = np.zeros((sos.shape[0], *x.shape[:-1], 2))
+    return signal.sosfilt(sos, x, axis=-1, zi=zi)
 
 
 @dataclass(frozen=True)
@@ -37,9 +41,11 @@ class EnergyDose(Accumulator):
     scale: Scale = Scale.MSI
 
     def run(self, drive: np.ndarray, fs: float, state: Any = None) -> tuple[np.ndarray, Any]:
-        start = 0.0 if state is None else float(state)
-        integral = start + np.cumsum(np.square(drive)) / fs
-        return self.gain * np.sqrt(integral), float(integral[-1]) if integral.size else start
+        d = np.asarray(drive, dtype=float)
+        start = np.zeros(d.shape[:-1]) if state is None else np.asarray(state, dtype=float)
+        integral = start[..., None] + np.cumsum(np.square(d), axis=-1) / fs
+        end = integral[..., -1] if d.shape[-1] else start
+        return self.gain * np.sqrt(integral), end
 
 
 @dataclass(frozen=True)
@@ -57,7 +63,7 @@ class LeakyDose(Accumulator):
 
     def run(self, drive: np.ndarray, fs: float, state: Any = None) -> tuple[np.ndarray, Any]:
         zpk = (np.array([]), np.array([-1.0 / self.tau]), self.gain)
-        return _sos_run(filters.to_sos(zpk, fs), np.asarray(drive, dtype=float), state)
+        return _sos_run(filters.to_sos(zpk, fs), drive, state)
 
 
 @dataclass(frozen=True)
