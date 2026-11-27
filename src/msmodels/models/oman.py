@@ -30,7 +30,8 @@ KOTIAN2025 = Reference(
     "kotian2025personalizing",
     "Kotian, V., Pool, D. M., and Happee, R. (2025). Personalizing motion sickness models: "
     "estimation and statistical modeling of individual-specific parameters. Frontiers in "
-    "Systems Neuroscience, 19.",
+    "Systems Neuroscience, 19, 1531795.",
+    "10.3389/fnsys.2025.1531795",
 )
 
 
