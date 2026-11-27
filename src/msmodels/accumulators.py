@@ -1,0 +1,148 @@
+"""Accumulation stages: drive signal in, sickness over time out.
+
+Each accumulator is a frozen dataclass with published defaults, declared
+fitting bounds, and a ``run`` method that can continue from a saved state.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+from scipy import signal
+
+from . import filters
+from .base import Accumulator, Scale, param
+
+
+def _sos_run(sos: np.ndarray, x: np.ndarray, zi: np.ndarray | None) -> tuple[np.ndarray, Any]:
+    if zi is None:
+        zi = np.zeros((sos.shape[0], 2))
+    return signal.sosfilt(sos, x, zi=zi)
+
+
+@dataclass(frozen=True)
+class EnergyDose(Accumulator):
+    """Dose value ``gain * sqrt(integral drive^2 dt)``.
+
+    With a W_f-weighted vertical acceleration as drive this is the motion
+    sickness dose value MSDV_z of ISO 2631-1 (m/s^1.5). ``gain = 1/3`` converts
+    it to the percentage of unadapted adults who may vomit (K_m, ISO 2631-1
+    Annex D). ``gain = 1/50`` converts it to the Lawther and Griffin illness
+    rating. The dose never decreases, so the model has no recovery.
+    """
+
+    gain: float = param(1.0 / 3.0, 1e-3, 10.0, "%/(m s^-1.5)", log=True, doc="dose to output gain")
+    scale: Scale = Scale.MSI
+
+    def run(self, drive: np.ndarray, fs: float, state: Any = None) -> tuple[np.ndarray, Any]:
+        start = 0.0 if state is None else float(state)
+        integral = start + np.cumsum(np.square(drive)) / fs
+        return self.gain * np.sqrt(integral), float(integral[-1]) if integral.size else start
+
+
+@dataclass(frozen=True)
+class LeakyDose(Accumulator):
+    """First-order net dose ``ds/dt = gain * drive - s / tau``.
+
+    The leak gives exponential recovery with time constant ``tau`` once the
+    motion stops. This is the structure of the net-dose model of Kufver and
+    Forstberg.
+    """
+
+    gain: float = param(1.0, 1e-4, 1e3, "1/(m/s)", log=True, doc="accumulation rate")
+    tau: float = param(600.0, 10.0, 1e4, "s", log=True, doc="recovery time constant")
+    scale: Scale = Scale.DOSE
+
+    def run(self, drive: np.ndarray, fs: float, state: Any = None) -> tuple[np.ndarray, Any]:
+        zpk = (np.array([]), np.array([-1.0 / self.tau]), self.gain)
+        return _sos_run(filters.to_sos(zpk, fs), np.asarray(drive, dtype=float), state)
+
+
+@dataclass(frozen=True)
+class HillLag2(Accumulator):
+    """Hill saturation followed by a critically damped second-order lag.
+
+    ``s = P * h / (tau s + 1)^2`` with ``h = (d/b)^n / (1 + (d/b)^n)``. This is
+    the accumulation stage of the subjective vertical conflict models of Bos
+    and Bles (1998) and Kamiji et al. (2007). The output is the motion sickness
+    incidence in percent.
+    """
+
+    b: float = param(0.5, 0.01, 10.0, "m/s^2", log=True, doc="conflict at half saturation")
+    n: float = param(2.0, 0.5, 6.0, "", doc="Hill exponent")
+    tau: float = param(720.0, 30.0, 7200.0, "s", log=True, doc="lag time constant")
+    p_max: float = param(85.0, 1.0, 100.0, "%", doc="asymptotic incidence")
+    scale: Scale = Scale.MSI
+
+    def run(self, drive: np.ndarray, fs: float, state: Any = None) -> tuple[np.ndarray, Any]:
+        h = filters.hill(drive, self.b, self.n)
+        pole = -1.0 / self.tau
+        zpk = (np.array([]), np.array([pole, pole]), self.p_max / self.tau**2)
+        return _sos_run(filters.to_sos(zpk, fs), h, state)
+
+
+def _lag2_sos(tau: float, fs: float, gain: float = 1.0) -> np.ndarray:
+    pole = -1.0 / tau
+    return filters.to_sos((np.array([]), np.array([pole, pole]), gain / tau**2), fs)
+
+
+@dataclass(frozen=True)
+class OmanHill(Accumulator):
+    """Two-path accumulation with Misery Scale output ("OmanHILL").
+
+    The Hill-saturated conflict ``h`` drives a slow path ``u_s = h / (beta2 s + 1)^2``.
+    The fast path is driven by the product of conflict and slow state,
+    ``u_f = K h u_s / (beta1 s + 1)^2``, so the slow path sets the sensitivity
+    of the fast path. The output is ``MISC = u_s + u_f``.
+
+    Structure and default values follow the MIT-licensed reference code of
+    Inoue, Dang, Liu and Wada (2025), which reports group-averaged parameters.
+    The output saturates at ``1 + K``.
+    """
+
+    b: float = param(1.9, 0.01, 20.0, "m/s^2", log=True, doc="conflict at half saturation")
+    n: float = param(2.0, 0.5, 6.0, "", doc="Hill exponent")
+    beta1: float = param(23.9, 1.0, 600.0, "s", log=True, doc="fast path time constant")
+    beta2: float = param(277.0, 30.0, 7200.0, "s", log=True, doc="slow path time constant")
+    k: float = param(5.97, 0.1, 100.0, "", log=True, doc="fast path gain")
+    scale: Scale = Scale.MISC
+
+    def run(self, drive: np.ndarray, fs: float, state: Any = None) -> tuple[np.ndarray, Any]:
+        zi_slow, zi_fast = (None, None) if state is None else state
+        h = filters.hill(drive, self.b, self.n)
+        u_s, zf_slow = _sos_run(_lag2_sos(self.beta2, fs), h, zi_slow)
+        u_f, zf_fast = _sos_run(_lag2_sos(self.beta1, fs, self.k), h * u_s, zi_fast)
+        return u_s + u_f, (zf_slow, zf_fast)
+
+
+@dataclass(frozen=True)
+class OmanPower(Accumulator):
+    """Oman two-path nausea dynamics with an output power law.
+
+    ``u_s = K2 d / (tau2 s + 1)^2`` is the slow path. It sets the gain of the
+    fast path, ``u_f = K1 u_s d / (tau1 s + 1)^2``. The output is
+    ``(u_s + u_f)^p``. For a constant drive ``A`` the output settles at
+    ``(K2 A + K1 K2 A^2)^p``.
+
+    With ``k2 = 1`` this is the form fitted to individual Misery Scale ratings
+    by Irmak et al. (2021, 2022); the defaults are their 2022 group medians for
+    a drive in m/s^2. Kotian et al. (2025) keep both gains and tie them as
+    ``K2 = 5 K1``. Oman (1990) proposed ``p = 2``; Irmak et al. (2022) found
+    ``p = 0.4`` to describe their data better.
+    """
+
+    k1: float = param(70.8, 1e-2, 1e4, "", log=True, doc="fast path gain")
+    k2: float = param(1.0, 1e-3, 1e3, "", log=True, doc="slow path gain")
+    tau1: float = param(66.2, 2.0, 1200.0, "s", log=True, doc="fast path time constant")
+    tau2: float = param(502.4, 30.0, 7200.0, "s", log=True, doc="slow path time constant")
+    p: float = param(0.4, 0.1, 3.0, "", doc="output exponent")
+    scale: Scale = Scale.MISC
+
+    def run(self, drive: np.ndarray, fs: float, state: Any = None) -> tuple[np.ndarray, Any]:
+        zi_slow, zi_fast = (None, None) if state is None else state
+        d = np.abs(np.asarray(drive, dtype=float))
+        u_s, zf_slow = _sos_run(_lag2_sos(self.tau2, fs, self.k2), d, zi_slow)
+        u_f, zf_fast = _sos_run(_lag2_sos(self.tau1, fs, self.k1), d * u_s, zi_fast)
+        return np.maximum(u_s + u_f, 0.0) ** self.p, (zf_slow, zf_fast)

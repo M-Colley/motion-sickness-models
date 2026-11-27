@@ -1,0 +1,152 @@
+"""Analytic and cross-model checks for the model presets."""
+
+import numpy as np
+import pytest
+
+import msmodels as ms
+from msmodels.accumulators import EnergyDose, HillLag2, LeakyDose, OmanHill, OmanPower
+from msmodels.drives import AccelerationEnvelope
+from msmodels.models.mccauley import mccauley_msi
+
+ACCUMULATORS = [EnergyDose(), LeakyDose(), HillLag2(), OmanHill(), OmanPower()]
+
+
+@pytest.mark.parametrize("freq", [0.05, 0.1, 0.159, 0.3, 0.6])
+def test_bos1998_conflict_transfer_function(freq):
+    """Conflict amplitude equals |s / (tau s^2 + s + K)| for vertical oscillation."""
+    tau, k = 5.0, 5.0
+    m = ms.synth.sinusoid(50.0, 400.0, freq, peak=1.0, axis="z")
+    drive = ms.get_model("svc_bos1998_msi").drive_stage.drive(m)
+    w = 2.0 * np.pi * freq
+    theory = abs(1j * w / (k - tau * w**2 + 1j * w))
+    last_cycles = drive[-int(50.0 / freq * 3) :]
+    assert last_cycles.max() == pytest.approx(theory, rel=2e-3)
+
+
+def test_in3_conflict_transfer_function():
+    """Integral acceleration feedback adds damping: s / (tau s^2 + (1 + Kac tau) s + Kvc)."""
+    stage = ms.get_model("svc6dof_in3_msi").drive_stage
+    freq = 0.2
+    m = ms.synth.sinusoid(50.0, 400.0, freq, peak=1.0, axis="z")
+    # Ka scales the actual acceleration into the internal model; remove it for the check.
+    drive = stage.with_params(ka=0.0).drive(m)
+    w = 2.0 * np.pi * freq
+    theory = abs(1j * w / (stage.kvc - stage.tau * w**2 + 1j * w * (1 + stage.kac * stage.tau)))
+    assert drive[-750:].max() == pytest.approx(theory, rel=2e-3)
+
+
+def test_in1_conflict_transfer_function():
+    """Proportional acceleration feedback: s / ((1 + Kac) tau s^2 + s + Kvc)."""
+    stage = ms.get_model("svc6dof_in1_msi").drive_stage
+    freq = 0.3
+    m = ms.synth.sinusoid(50.0, 400.0, freq, peak=1.0, axis="x")
+    drive = stage.with_params(ka=0.0).drive(m)
+    w = 2.0 * np.pi * freq
+    theory = abs(1j * w / (stage.kvc - (1 + stage.kac) * stage.tau * w**2 + 1j * w))
+    assert drive[-500:].max() == pytest.approx(theory, rel=5e-3)
+
+
+def test_oman_power_steady_state():
+    acc = OmanPower(k1=70.8, k2=1.0, tau1=66.2, tau2=502.4, p=0.4)
+    y, _ = acc.run(np.full(200_000, 1.0), 10.0)
+    assert y[-1] == pytest.approx((70.8 + 1.0) ** 0.4, rel=1e-6)
+    acc = OmanPower(k1=18.0, k2=90.0, tau1=60.0, tau2=420.0, p=0.4)
+    y, _ = acc.run(np.full(200_000, 0.2), 10.0)
+    assert y[-1] == pytest.approx((90.0 * 0.2 + 18.0 * 90.0 * 0.04) ** 0.4, rel=1e-6)
+
+
+def test_oman_power_hypersensitivity():
+    """After a rest the second exposure reaches a given level faster than the first."""
+    fs = 1.0
+    drive = np.concatenate([np.ones(1200), np.zeros(600), np.ones(1200)])
+    y, _ = OmanPower().run(drive, fs)
+    level = 0.8 * y[1199]
+    t_first = np.argmax(y[:1200] >= level)
+    t_second = np.argmax(y[1800:] >= level)
+    assert y[1799] < y[1199]  # recovery during the rest
+    assert t_second < 0.6 * t_first
+
+
+def test_oman_hill_saturates_at_one_plus_k():
+    acc = OmanHill()
+    y, _ = acc.run(np.full(100_000, 1e3), 1.0)
+    assert y[-1] == pytest.approx(1.0 + acc.k, rel=1e-3)
+
+
+def test_leaky_dose_recovers_with_tau():
+    acc = LeakyDose(gain=1.0, tau=100.0)
+    drive = np.concatenate([np.ones(15000), np.zeros(1000)])
+    y, _ = acc.run(drive, 10.0)
+    assert y[14999] == pytest.approx(100.0, rel=1e-3)
+    assert y[-1] == pytest.approx(y[14999] * np.exp(-1.0), rel=1e-2)
+
+
+def test_envelope_of_sinusoid_is_its_amplitude():
+    m = ms.synth.sinusoid(20.0, 120.0, 0.3, peak=2.5, axis="x")
+    env = AccelerationEnvelope().drive(m)
+    assert np.mean(env[-600:]) == pytest.approx(2.5, rel=0.02)
+
+
+@pytest.mark.parametrize("acc", ACCUMULATORS, ids=lambda a: type(a).__name__)
+def test_chunked_run_equals_single_run(acc):
+    rng = np.random.default_rng(0)
+    drive = np.abs(rng.standard_normal(4000))
+    full, _ = acc.run(drive, 10.0)
+    first, state = acc.run(drive[:1500], 10.0)
+    second, _ = acc.run(drive[1500:], 10.0, state)
+    assert np.allclose(np.concatenate([first, second]), full, rtol=1e-9, atol=1e-12)
+
+
+def test_mccauley_surface_agrees_with_iso_dose():
+    """Two independent descriptions of the same HFR data agree near the sensitive band."""
+    iso = ms.get_model("iso2631_msdv_z")
+    for freq in (0.167, 0.2):
+        for rms in (0.5, 1.0, 2.0):
+            m = ms.synth.sinusoid(10.0, 7200.0, freq, rms=rms, axis="z")
+            mc = float(mccauley_msi(freq, rms / ms.G0, 120.0))
+            assert abs(mc - iso.predict(m).final) < 6.0
+
+
+def test_mccauley_peaks_near_one_sixth_hertz():
+    freqs = np.linspace(0.08, 0.5, 200)
+    msi = [float(mccauley_msi(f, 0.2, 120.0)) for f in freqs]
+    assert 0.14 < freqs[int(np.argmax(msi))] < 0.19
+
+
+def test_mccauley_predict_requires_vertical_sinusoid():
+    model = ms.get_model("mccauley1976_msi")
+    pred = model.predict(ms.synth.sinusoid(1.0, 7200.0, 0.2, rms=2.0, axis="z"))
+    assert 50.0 < pred.final < 70.0
+    with pytest.raises(ValueError):
+        model.predict(ms.synth.urban_drive(10.0, 60.0, seed=0))
+
+
+@pytest.mark.parametrize("name", [n for n in ms.model_names() if n != "mccauley1976_msi"])
+def test_every_preset_runs_on_a_journey(name):
+    journey = ms.synth.urban_drive(20.0, 600.0, seed=5)
+    model = ms.get_model(name)
+    pred = model.predict(journey)
+    assert pred.sickness.shape == (journey.n,)
+    assert np.all(np.isfinite(pred.sickness))
+    assert np.all(pred.sickness >= -1e-9)
+    assert np.all(pred.drive >= 0.0)
+    for spec in model.param_specs():
+        lo, hi = spec.bounds
+        assert lo <= spec.value <= hi, f"{name}.{spec.name} outside its bounds"
+
+
+def test_with_params_roundtrip():
+    model = ms.get_model("svc6dof_in1_omanhill_misc")
+    changed = model.with_params(**{"acc.k": 3.0, "drive__tau": 4.0})
+    assert changed.accumulator.k == 3.0
+    assert changed.drive_stage.tau == 4.0
+    assert model.accumulator.k == 5.97
+    with pytest.raises(KeyError):
+        model.with_params(k=1.0)
+
+
+def test_list_models_metadata():
+    infos = {i.name: i for i in ms.list_models()}
+    assert infos["iso2631_msdv_z"].status == "verified"
+    assert infos["svc6dof_in1_msi"].requires == ("acc", "gravity", "gyro")
+    assert all(i.references for i in infos.values())
