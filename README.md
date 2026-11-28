@@ -24,7 +24,7 @@ journey = ms.synth.urban_drive(fs=20.0, duration=1800.0, seed=1)
 
 model = ms.get_model("svc6dof_in1_omanhill_misc")
 prediction = model.predict(journey)
-print(prediction.scale, prediction.final)      # misc, rating at the end
+print(prediction.scale, prediction.final)  # misc, rating at the end
 
 # Recombine stages: 6DoF-SVC conflict with the Oman accumulation fitted by Irmak et al.
 custom = ms.SicknessModel(
@@ -107,6 +107,7 @@ Write the drive stage or accumulator as a frozen dataclass, declare parameters w
 ```python
 from msmodels import SicknessModel, register
 from msmodels.base import Reference
+
 
 @register("my_model")
 def my_model() -> SicknessModel:

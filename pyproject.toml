@@ -35,7 +35,7 @@ dependencies = ["numpy>=2.0", "scipy>=1.13"]
 
 [project.optional-dependencies]
 fast = ["numba>=0.61"]
-dev = ["pytest>=8", "ruff>=0.12", "numba>=0.61"]
+dev = ["pytest>=8", "ruff>=0.17", "numba>=0.61"]
 
 [project.urls]
 Repository = "https://github.com/M-Colley/motion-sickness-models"
