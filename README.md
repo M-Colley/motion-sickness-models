@@ -7,8 +7,10 @@ The companion repository [motion-sickness-benchmark](https://github.com/M-Colley
 ## Install
 
 ```bash
-pip install -e ".[dev]"
+pip install "motion-sickness-models[fast] @ git+https://github.com/M-Colley/motion-sickness-models"
 ```
+
+For development, clone the repository and run `pip install -e ".[dev]"`.
 
 Python 3.11 or newer, NumPy and SciPy. The optional `fast` extra installs numba, which compiles the perception kernels and makes them about 200 times faster. Without numba the same code runs in the interpreter and gives identical results.
 
