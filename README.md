@@ -57,7 +57,7 @@ Most published models factor into two stages. `SicknessModel` composes one of ea
 | `OmanHill` | Hill saturation, slow path that sets the gain of a fast path (Inoue et al.) | two time scales |
 | `OmanPower` | slow and fast path with an output power law (Oman; Irmak et al.; Kotian et al.) | two time scales |
 
-Accumulators accept a batch of drive signals of shape `(batch, n)` and can continue from a saved state, so a journey can be simulated in chunks and many virtual passengers in one call. Parameters are declared with units and fitting bounds (`model.param_specs()`), and `model.with_params(...)` returns a modified copy.
+Accumulators accept a batch of drive signals of shape `(batch, n)` and can continue from a saved state, so a journey can be simulated in chunks and many virtual passengers in one call. Parameters are declared with units and fitting bounds (`model.param_specs()`), and `model.with_params(...)` returns a modified copy. Where a source orders two parameters, such as a fast and a slow time constant, `ParamSpec.below` of the lower one names the upper one. Fitting code has to impose that order.
 
 ### Conventions
 

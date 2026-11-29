@@ -73,6 +73,36 @@ def test_oman_hill_saturates_at_one_plus_k():
     assert y[-1] == pytest.approx(1.0 + acc.k, rel=1e-3)
 
 
+def test_oman_hill_bounds_follow_inoue2025_table2():
+    """Search ranges of the paper, zero floors raised for log-scale fits, beta1 below beta2."""
+    specs = {s.name: s for s in OmanHill().param_specs()}
+    assert specs["b"].bounds == (1e-3, 50.0)
+    assert specs["beta1"].bounds == (1.0, 1000.0)
+    assert specs["beta2"].bounds == (1.0, 7200.0)
+    assert specs["k"].bounds == (0.1, 10.0)
+    assert specs["beta1"].below == "beta2"
+    assert all(s.below is None for name, s in specs.items() if name != "beta1")
+
+
+@pytest.mark.parametrize("acc", ACCUMULATORS, ids=lambda a: type(a).__name__)
+def test_order_constraints_are_consistent(acc):
+    """``below`` names a parameter of the same stage and kind, and the defaults obey it."""
+    specs = {s.name: s for s in acc.param_specs()}
+    for s in specs.values():
+        if s.below is None:
+            continue
+        upper = specs[s.below]
+        assert (upper.unit, upper.log) == (s.unit, s.log)
+        assert s.value <= upper.value
+        assert s.bounds[0] <= upper.bounds[0] and s.bounds[1] <= upper.bounds[1]
+
+
+def test_model_param_specs_prefix_order_constraints():
+    specs = {s.name: s for s in ms.get_model("svc6dof_in1_omanhill_misc").param_specs()}
+    assert specs["acc.beta1"].below == "acc.beta2"
+    assert specs["acc.beta2"].below is None
+
+
 def test_leaky_dose_recovers_with_tau():
     acc = LeakyDose(gain=1.0, tau=100.0)
     drive = np.concatenate([np.ones(15000), np.zeros(1000)])
@@ -130,9 +160,12 @@ def test_every_preset_runs_on_a_journey(name):
     assert np.all(np.isfinite(pred.sickness))
     assert np.all(pred.sickness >= -1e-9)
     assert np.all(pred.drive >= 0.0)
-    for spec in model.param_specs():
+    specs = {s.name: s for s in model.param_specs()}
+    for spec in specs.values():
         lo, hi = spec.bounds
         assert lo <= spec.value <= hi, f"{name}.{spec.name} outside its bounds"
+        if spec.below is not None:
+            assert spec.value <= specs[spec.below].value, f"{name}.{spec.name} above {spec.below}"
 
 
 def test_with_params_roundtrip():

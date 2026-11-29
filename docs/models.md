@@ -98,6 +98,10 @@ Structure (P: Irmak et al. 2022, Fig. 2 and Eq. 1; Inoue et al. 2024, Eq. 4): a 
 
 Oman (1990) proposed time constants of about 1 and 10 min and an output exponent of 2 (S). His threshold term and gains are not given in accessible sources, so there is no `oman1990` preset.
 
+`OmanHill` declares the search ranges of Inoue et al. (2025, Table 2) as fitting bounds (P): b 0 to 50 m/s^2, beta1 0 to 1000 s, beta2 0 to 7200 s and K 0 to 10, with beta1 < beta2. For fitting on a log scale the zero lower bounds become 1e-3 m/s^2, 1 s and 0.1. `beta1` declares `below="beta2"`, and fitting code has to impose that order. Leave-one-participant-out group fits without the order (`motion-sickness-benchmark`, four open datasets) end with beta1 > beta2 on three of the four datasets. The path driven by the conflict alone then becomes the faster one.
+
+Open: the paper writes the slow path of OmanHILL as a first-order lag `u_s = u_i / (beta2 s + 1)` (Eq. 2). The reference code, and this library, integrate a second-order lag. Which of the two forms produced the group-averaged parameters of the paper (Table 4) is not verified.
+
 Open: Kotian et al. tie the slow gain to the fast gain as `K2 = 5 K1`. Where the slow gain enters could not be read from their block diagram, and the Irmak placement is used.
 
 ## 4. Catalogued, not implemented

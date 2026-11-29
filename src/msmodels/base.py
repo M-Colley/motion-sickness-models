@@ -54,11 +54,23 @@ def param(
     *,
     log: bool = False,
     doc: str = "",
+    below: str | None = None,
 ) -> Any:
-    """Declare a numeric model parameter with fitting bounds and a unit."""
+    """Declare a numeric model parameter with fitting bounds and a unit.
+
+    ``below`` names another parameter of the same stage that must not be smaller
+    than this one in a fit, such as the slow time constant of a fast path.
+    """
     return field(
         default=default,
-        metadata={"param": True, "bounds": (lo, hi), "unit": unit, "log": log, "doc": doc},
+        metadata={
+            "param": True,
+            "bounds": (lo, hi),
+            "unit": unit,
+            "log": log,
+            "doc": doc,
+            "below": below,
+        },
     )
 
 
@@ -72,6 +84,12 @@ class ParamSpec:
     unit: str
     log: bool
     doc: str
+    below: str | None = None
+    """Name of the parameter that bounds this one from above in a fit, or ``None``.
+
+    The box ``bounds`` do not encode this order. Fitting code has to impose it,
+    for example by a change of variables.
+    """
 
 
 class Parametrised:
@@ -89,6 +107,7 @@ class Parametrised:
                         unit=f.metadata["unit"],
                         log=f.metadata["log"],
                         doc=f.metadata["doc"],
+                        below=f.metadata.get("below"),
                     )
                 )
         return specs
@@ -196,7 +215,8 @@ class SicknessModel(Model):
         out = []
         for prefix, stage in (("drive", self.drive_stage), ("acc", self.accumulator)):
             for s in stage.param_specs():
-                out.append(dataclasses.replace(s, name=f"{prefix}.{s.name}"))
+                below = f"{prefix}.{s.below}" if s.below else None
+                out.append(dataclasses.replace(s, name=f"{prefix}.{s.name}", below=below))
         return out
 
     def with_params(self, **values: float) -> SicknessModel:
