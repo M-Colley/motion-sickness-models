@@ -105,14 +105,27 @@ class OmanHill(Accumulator):
 
     Structure and default values follow the MIT-licensed reference code of
     Inoue, Dang, Liu and Wada (2025), which reports group-averaged parameters.
-    The output saturates at ``1 + K``.
+    The output saturates at ``1 + K``. The paper writes the slow path with a
+    first-order lag ``1 / (beta2 s + 1)`` (Eq. 2). The reference code integrates
+    the second-order lag used here.
+
+    The fitting bounds are the search ranges of the paper (Table 2): b 0 to
+    50 m/s^2, beta1 0 to 1000 s, beta2 0 to 7200 s, K 0 to 10, with
+    ``beta1 < beta2``. The zero lower bounds are raised to 1e-3 m/s^2, 1 s and
+    0.1 so that every parameter can be fitted on a log scale. At a sampling
+    rate of 1 Hz, the bilinear discretisation maps a time constant below 0.5 s
+    to a negative pole, which alternates in sign. ``beta1`` declares
+    ``below="beta2"``. A fit with ``beta1 > beta2`` makes the path driven by
+    the conflict alone the faster one, which the paper excludes.
     """
 
-    b: float = param(1.9, 0.01, 20.0, "m/s^2", log=True, doc="conflict at half saturation")
+    b: float = param(1.9, 1e-3, 50.0, "m/s^2", log=True, doc="conflict at half saturation")
     n: float = param(2.0, 0.5, 6.0, "", doc="Hill exponent")
-    beta1: float = param(23.9, 1.0, 600.0, "s", log=True, doc="fast path time constant")
-    beta2: float = param(277.0, 30.0, 7200.0, "s", log=True, doc="slow path time constant")
-    k: float = param(5.97, 0.1, 100.0, "", log=True, doc="fast path gain")
+    beta1: float = param(
+        23.9, 1.0, 1000.0, "s", log=True, doc="fast path time constant", below="beta2"
+    )
+    beta2: float = param(277.0, 1.0, 7200.0, "s", log=True, doc="slow path time constant")
+    k: float = param(5.97, 0.1, 10.0, "", log=True, doc="fast path gain")
     scale: Scale = Scale.MISC
 
     def run(self, drive: np.ndarray, fs: float, state: Any = None) -> tuple[np.ndarray, Any]:
