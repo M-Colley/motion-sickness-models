@@ -97,10 +97,30 @@ def test_order_constraints_are_consistent(acc):
         assert s.bounds[0] <= upper.bounds[0] and s.bounds[1] <= upper.bounds[1]
 
 
-def test_model_param_specs_prefix_order_constraints():
-    specs = {s.name: s for s in ms.get_model("svc6dof_in1_omanhill_misc").param_specs()}
-    assert specs["acc.beta1"].below == "acc.beta2"
-    assert specs["acc.beta2"].below is None
+def test_oman_power_bounds_follow_inoue2025_table2():
+    """OmanAP search ranges of the paper, zero floors raised for log-scale fits, tau1 below tau2."""
+    specs = {s.name: s for s in OmanPower().param_specs()}
+    assert specs["k1"].bounds == (1e-2, 200.0)
+    assert specs["k2"].bounds == (1e-3, 1e3)
+    assert specs["tau1"].bounds == (1.0, 1000.0)
+    assert specs["tau2"].bounds == (1.0, 7200.0)
+    assert specs["p"].bounds == (0.1, 5.0)
+    assert specs["tau1"].below == "tau2"
+    assert all(s.below is None for name, s in specs.items() if name != "tau1")
+
+
+@pytest.mark.parametrize(
+    ("name", "lower", "upper"),
+    [
+        ("svc6dof_in1_omanhill_misc", "acc.beta1", "acc.beta2"),
+        ("oman_irmak2022_misc", "acc.tau1", "acc.tau2"),
+        ("svc_kotian2025_am0_misc", "acc.tau1", "acc.tau2"),
+    ],
+)
+def test_model_param_specs_prefix_order_constraints(name, lower, upper):
+    specs = {s.name: s for s in ms.get_model(name).param_specs()}
+    assert specs[lower].below == upper
+    assert specs[upper].below is None
 
 
 def test_leaky_dose_recovers_with_tau():

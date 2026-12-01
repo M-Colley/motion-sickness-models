@@ -150,13 +150,26 @@ class OmanPower(Accumulator):
     a drive in m/s^2. Kotian et al. (2025) keep both gains and tie them as
     ``K2 = 5 K1``. Oman (1990) proposed ``p = 2``; Irmak et al. (2022) found
     ``p = 0.4`` to describe their data better.
+
+    The fitting bounds of ``k1``, ``tau1``, ``tau2`` and ``p`` are the search
+    ranges of Inoue et al. (2025, Table 2) for OmanAP, which is this structure
+    with ``K2 = 1`` and a conflict input in m/s^2: K 0 to 200, beta1 0 to
+    1000 s, beta2 0 to 7200 s, output exponent 0.1 to 5, with
+    ``beta1 < beta2``. The paper writes the slow path with a first-order lag.
+    The zero lower bounds of K and of the time constants are raised to 1e-2
+    and 1 s, so that these parameters can be fitted on a log scale (see
+    ``OmanHill``). ``tau1`` declares
+    ``below="tau2"``, because every source names the path with ``tau1`` the
+    fast one. No source gives a range for ``k2``.
     """
 
-    k1: float = param(70.8, 1e-2, 1e4, "", log=True, doc="fast path gain")
+    k1: float = param(70.8, 1e-2, 200.0, "", log=True, doc="fast path gain")
     k2: float = param(1.0, 1e-3, 1e3, "", log=True, doc="slow path gain")
-    tau1: float = param(66.2, 2.0, 1200.0, "s", log=True, doc="fast path time constant")
-    tau2: float = param(502.4, 30.0, 7200.0, "s", log=True, doc="slow path time constant")
-    p: float = param(0.4, 0.1, 3.0, "", doc="output exponent")
+    tau1: float = param(
+        66.2, 1.0, 1000.0, "s", log=True, doc="fast path time constant", below="tau2"
+    )
+    tau2: float = param(502.4, 1.0, 7200.0, "s", log=True, doc="slow path time constant")
+    p: float = param(0.4, 0.1, 5.0, "", doc="output exponent")
     scale: Scale = Scale.MISC
 
     def run(self, drive: np.ndarray, fs: float, state: Any = None) -> tuple[np.ndarray, Any]:
