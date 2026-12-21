@@ -213,3 +213,12 @@ def test_batched_run_equals_row_by_row(acc):
     for i in range(3):
         single, _ = acc.run(drive[i], 10.0)
         assert np.allclose(batch[i], single, rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize("acc", ACCUMULATORS, ids=lambda a: type(a).__name__)
+def test_repeated_runs_are_identical(acc):
+    """Filter designs are cached. A run must not change what the next run gets."""
+    drive = np.abs(np.random.default_rng(2).standard_normal(300))
+    first, _ = acc.run(drive, 1.0)
+    second, _ = acc.run(drive, 1.0)
+    assert np.array_equal(first, second)
