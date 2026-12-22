@@ -3,8 +3,9 @@
 import numpy as np
 import pytest
 
-from msmodels.motion import G0, Motion
+from msmodels.motion import G0, Motion, concatenate
 from msmodels.svc import SVC6DoF
+from msmodels.synth import sinusoid
 
 
 def _counter(n: int, fs: float) -> Motion:
@@ -57,3 +58,19 @@ def test_resampled_body_at_rest_has_no_conflict(fs, fs_new):
     m = Motion(fs=fs, acc=np.zeros((round(20.0 * fs), 3))).resample(fs_new)
     assert np.abs(m.gravity - [0.0, 0.0, -G0]).max() < 1e-12
     assert SVC6DoF().drive(m).max() < 1e-12
+
+
+@pytest.mark.parametrize(
+    ("fs", "fs_new"), [(99.96, 10.0), (100.02, 10.0), (2048.0, 1.0), (1024.0, 1.0), (10.0, 99.96)]
+)
+def test_resample_reaches_the_requested_rate(fs, fs_new):
+    """Measured sampling rates and low targets need more than a simple ratio of integers."""
+    m = sinusoid(fs, 60.0, 0.1, peak=1.0, axis="x").resample(fs_new)
+    assert m.fs == pytest.approx(fs_new, rel=1e-6)
+    inner = (m.t > 10.0) & (m.t < 50.0)
+    assert m.acc[inner, 0] == pytest.approx(np.sin(0.2 * np.pi * m.t[inner]), abs=2e-3)
+
+
+def test_records_resampled_to_one_rate_can_be_joined():
+    parts = [Motion(fs=fs, acc=np.zeros((500, 3))).resample(10.0) for fs in (99.96, 100.02, 50.0)]
+    assert concatenate(parts).n == sum(p.n for p in parts)

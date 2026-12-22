@@ -208,7 +208,12 @@ class Motion:
         """Resample to ``fs_new`` with a polyphase anti-aliasing filter."""
         if np.isclose(fs_new, self.fs):
             return self
-        ratio = Fraction(fs_new / self.fs).limit_denominator(1000)
+        # The filter grows with the denominator, so the search starts small. A low target rate
+        # can need more than 1000: 99.96 Hz to 10 Hz is 250/2499, 2048 Hz to 1 Hz is 1/2048.
+        for limit in (10**3, 10**4, 10**5):
+            ratio = Fraction(fs_new / self.fs).limit_denominator(limit)
+            if math.isclose(self.fs * ratio, fs_new, rel_tol=1e-6):
+                break
         up, down = ratio.numerator, ratio.denominator
 
         def rs(x: np.ndarray | None) -> np.ndarray | None:
