@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 import msmodels as ms
+from msmodels.__main__ import main
 from msmodels.accumulators import EnergyDose, HillLag2, LeakyDose, OmanHill, OmanPower
 from msmodels.drives import AccelerationEnvelope
 from msmodels.models.mccauley import mccauley_msi
@@ -203,6 +204,15 @@ def test_list_models_metadata():
     assert infos["iso2631_msdv_z"].status == "verified"
     assert infos["svc6dof_in1_msi"].requires == ("acc", "gravity", "gyro")
     assert all(i.references for i in infos.values())
+
+
+def test_command_line_prints_every_source(capsys):
+    """The README sends readers to ``python -m msmodels`` for the publications to cite."""
+    main([])
+    printed = capsys.readouterr().out
+    for info in ms.list_models():
+        assert info.name in printed
+        assert all(reference in printed for reference in info.references)
 
 
 @pytest.mark.parametrize("acc", ACCUMULATORS, ids=lambda a: type(a).__name__)

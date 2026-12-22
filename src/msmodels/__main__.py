@@ -21,7 +21,10 @@ def main(argv: list[str] | None = None) -> None:
         print(
             f"{m.name}\n  output: {m.scale}   reads: {', '.join(m.requires)}   status: {m.status}"
         )
-        print(f"  {m.summary}\n")
+        print(f"  {m.summary}")
+        for reference in m.references:
+            print(f"  source: {reference}")
+        print()
 
 
 if __name__ == "__main__":
