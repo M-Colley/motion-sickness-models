@@ -42,3 +42,10 @@ def test_crop_bounds_on_a_sample_time_are_exact(fs):
         assert m.crop(m.t[i], m.t[i] + 5.0 / fs).acc[:, 0].tolist() == list(
             range(i, min(i + 5, 2000))
         )
+
+
+def test_resample_holds_a_single_sample():
+    one = Motion(fs=10.0, acc=[[1.0, 2.0, 3.0]])
+    assert np.array_equal(one.resample(50.0).acc, np.tile([1.0, 2.0, 3.0], (5, 1)))
+    assert np.array_equal(one.resample(2.0).acc, one.acc)
+    assert one.crop(1.0).resample(50.0).n == 0

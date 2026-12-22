@@ -212,7 +212,11 @@ class Motion:
         up, down = ratio.numerator, ratio.denominator
 
         def rs(x: np.ndarray | None) -> np.ndarray | None:
-            return None if x is None else resample_poly(x, up, down, axis=0, padtype="line")
+            if x is None:
+                return None
+            if len(x) < 2:  # one sample gives no line to extend the record with
+                return np.repeat(x, math.ceil(up / down), axis=0)
+            return resample_poly(x, up, down, axis=0, padtype="line")
 
         vis = self.visual
         if vis is not None:
