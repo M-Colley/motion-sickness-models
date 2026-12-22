@@ -66,7 +66,10 @@ def to_sos(zpk: ZPK, fs: float) -> np.ndarray:
 
 def apply(zpk: ZPK, x: np.ndarray, fs: float, axis: int = 0) -> np.ndarray:
     """Filter ``x`` along ``axis`` from rest (zero initial state)."""
-    return signal.sosfilt(to_sos(zpk, fs), np.asarray(x, dtype=float), axis=axis)
+    x = np.asarray(x, dtype=float)
+    if x.size == 0:  # scipy cannot filter an empty record
+        return x
+    return signal.sosfilt(to_sos(zpk, fs), x, axis=axis)
 
 
 def lowpass1(x: np.ndarray, fs: float, tau: float, axis: int = 0) -> np.ndarray:

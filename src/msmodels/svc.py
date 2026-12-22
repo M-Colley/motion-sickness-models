@@ -242,6 +242,8 @@ class SVC6DoF(Drive):
         """Vertical conflict vector ``v_s - hv_s`` in m/s^2, shape (n, 3)."""
         if self.method not in ("rk4", "euler"):
             raise ValueError("method must be 'rk4' or 'euler'")
+        if motion.n == 0:
+            return np.empty((0, 3))
         par = np.array(
             [
                 self.ka,

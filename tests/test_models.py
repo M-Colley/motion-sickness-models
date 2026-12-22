@@ -222,3 +222,24 @@ def test_repeated_runs_are_identical(acc):
     first, _ = acc.run(drive, 1.0)
     second, _ = acc.run(drive, 1.0)
     assert np.array_equal(first, second)
+
+
+@pytest.mark.parametrize("acc", ACCUMULATORS, ids=lambda a: type(a).__name__)
+def test_empty_chunk_keeps_the_state(acc):
+    """A live loop can deliver a chunk without samples. It must not change the exposure."""
+    drive = np.abs(np.random.default_rng(3).standard_normal(400))
+    full, _ = acc.run(drive, 10.0)
+    before, state = acc.run(drive[:0], 10.0)
+    first, state = acc.run(drive[:150], 10.0, state)
+    between, state = acc.run(drive[:0], 10.0, state)
+    second, _ = acc.run(drive[150:], 10.0, state)
+    assert before.shape == between.shape == (0,)
+    assert np.allclose(np.concatenate([first, second]), full, rtol=1e-9, atol=1e-12)
+    assert acc.run(np.empty((3, 0)), 10.0)[0].shape == (3, 0)
+
+
+@pytest.mark.parametrize("name", ms.model_names())
+def test_empty_record_gives_an_empty_prediction(name):
+    record = ms.synth.sinusoid(10.0, 0.0, 0.2, peak=1.0)
+    pred = ms.get_model(name).predict(record)
+    assert pred.t.shape == pred.sickness.shape == (0,)
