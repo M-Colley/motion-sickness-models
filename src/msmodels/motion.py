@@ -216,7 +216,10 @@ class Motion:
                 return None
             if len(x) < 2:  # one sample gives no line to extend the record with
                 return np.repeat(x, math.ceil(up / down), axis=0)
-            return resample_poly(x, up, down, axis=0, padtype="line")
+            # The branches of the polyphase filter differ by up to 7e-4 in their gain at 0 Hz,
+            # which makes a constant gravity oscillate. The mean is therefore not filtered.
+            mean = x.mean(axis=0)
+            return mean + resample_poly(x - mean, up, down, axis=0, padtype="line")
 
         vis = self.visual
         if vis is not None:

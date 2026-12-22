@@ -3,7 +3,8 @@
 import numpy as np
 import pytest
 
-from msmodels.motion import Motion
+from msmodels.motion import G0, Motion
+from msmodels.svc import SVC6DoF
 
 
 def _counter(n: int, fs: float) -> Motion:
@@ -49,3 +50,10 @@ def test_resample_holds_a_single_sample():
     assert np.array_equal(one.resample(50.0).acc, np.tile([1.0, 2.0, 3.0], (5, 1)))
     assert np.array_equal(one.resample(2.0).acc, one.acc)
     assert one.crop(1.0).resample(50.0).n == 0
+
+
+@pytest.mark.parametrize(("fs", "fs_new"), [(4.0, 20.0), (10.0, 50.0), (50.0, 20.0)])
+def test_resampled_body_at_rest_has_no_conflict(fs, fs_new):
+    m = Motion(fs=fs, acc=np.zeros((round(20.0 * fs), 3))).resample(fs_new)
+    assert np.abs(m.gravity - [0.0, 0.0, -G0]).max() < 1e-12
+    assert SVC6DoF().drive(m).max() < 1e-12
