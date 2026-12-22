@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1 (unreleased)
+
+### Fixed
+- The 6DoF-SVC models with integral feedback gave NaN predictions for `kwc` or `kac` above about 56 on records sampled at 20 Hz or below, although the fitting bounds reach 100. The integration step now shrinks with the feedback gains. Predictions with the preset parameters are bit-identical to 0.2.0.
+
+### Changed
+- `svc_kotian2025_am0_misc` and `docs/models.md` state that K1 = 18 is the median of the Car and Simulator dataset of Kotian et al. (2025), and give the medians of NDRT Drive (9) and Slalom Drive (2). Parameters are unchanged.
+- `synth.urban_drive` runs faster. Its output is bit-identical for the same seed.
+
 ## 0.2.0 (2026-12-21)
 
 ### Fixed
