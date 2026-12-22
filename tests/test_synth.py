@@ -24,6 +24,17 @@ def test_urban_drive_starts_from_rest():
     assert speed[-1] == pytest.approx(11.0, abs=0.3)
 
 
+def test_urban_drive_cuts_a_turn_at_the_end():
+    """A turn that outlasts the record keeps its length of 4 to 8 s and is cut.
+
+    Squeezed into the rest of the record, such a turn reached a lateral jerk of 18 m/s^3.
+    Complete turns stay below 6 m/s^3.
+    """
+    for seed in range(100):
+        m = ms.synth.urban_drive(10.0, 300.0, seed=seed)
+        assert np.abs(np.diff(m.acc[:, 1])).max() * m.fs < 6.0, f"seed {seed}"
+
+
 def test_urban_drive_is_reproducible():
     a, b = (ms.synth.urban_drive(10.0, 120.0, seed=3) for _ in range(2))
     assert np.array_equal(a.acc, b.acc) and np.array_equal(a.gyro, b.gyro)
