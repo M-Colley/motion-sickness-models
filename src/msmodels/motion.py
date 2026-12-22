@@ -15,6 +15,7 @@ Conventions
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import Any
@@ -181,8 +182,12 @@ class Motion:
 
     def crop(self, t0: float = 0.0, t1: float | None = None) -> Motion:
         """Return the samples with ``t0 <= t < t1``."""
-        i0 = max(round(t0 * self.fs), 0)
-        i1 = self.n if t1 is None else min(round(t1 * self.fs), self.n)
+
+        def index(t: float) -> int:
+            """First sample at or after ``t``. The tolerance absorbs the rounding of ``t * fs``."""
+            return min(max(math.ceil(t * self.fs - 1e-6), 0), self.n)
+
+        i0, i1 = index(t0), self.n if t1 is None else index(t1)
         vis = self.visual
         if vis is not None:
             vis = Visual(

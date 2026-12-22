@@ -1,0 +1,44 @@
+"""Motion records: cutting, resampling and joining."""
+
+import numpy as np
+import pytest
+
+from msmodels.motion import Motion
+
+
+def _counter(n: int, fs: float) -> Motion:
+    """Record whose forward acceleration is the index of the sample."""
+    acc = np.zeros((n, 3))
+    acc[:, 0] = np.arange(n)
+    return Motion(fs=fs, acc=acc)
+
+
+@pytest.mark.parametrize(
+    ("t0", "t1", "first", "last"),
+    [
+        (0.3, 0.7, 3, 6),  # both bounds on a sample; 0.7 * 10 is 7.000000000000001
+        (0.05, 0.35, 1, 3),
+        (0.25, 0.75, 3, 7),
+        (0.0, 0.14, 0, 1),
+        (-1.0, 0.3, 0, 2),
+        (9.5, None, 95, 99),
+    ],
+)
+def test_crop_returns_the_samples_between_the_bounds(t0, t1, first, last):
+    acc = _counter(100, 10.0).crop(t0, t1).acc[:, 0]
+    assert np.array_equal(acc, np.arange(first, last + 1))
+
+
+@pytest.mark.parametrize(("t0", "t1"), [(0.0, -1.0), (3.0, 1.0), (20.0, None), (0.0, 0.0)])
+def test_crop_outside_the_record_is_empty(t0, t1):
+    assert _counter(100, 10.0).crop(t0, t1).n == 0
+
+
+@pytest.mark.parametrize("fs", [3.0, 7.0, 10.0, 12.5, 60.0, 100.0, 104.17])
+def test_crop_bounds_on_a_sample_time_are_exact(fs):
+    """Rounding in ``t0 * fs`` does not move a bound that equals a sample time."""
+    m = _counter(2000, fs)
+    for i in range(0, 2000, 37):
+        assert m.crop(m.t[i], m.t[i] + 5.0 / fs).acc[:, 0].tolist() == list(
+            range(i, min(i + 5, 2000))
+        )
