@@ -152,10 +152,10 @@ def test_mccauley_surface_agrees_with_iso_dose():
     """Two independent descriptions of the same HFR data agree near the sensitive band."""
     iso = ms.get_model("iso2631_msdv_z")
     for freq in (0.167, 0.2):
-        for rms in (0.5, 1.0, 2.0):
+        for rms in np.linspace(0.5, 2.0, 16):
             m = ms.synth.sinusoid(10.0, 7200.0, freq, rms=rms, axis="z")
             mc = float(mccauley_msi(freq, rms / ms.G0, 120.0))
-            assert abs(mc - iso.predict(m).final) < 6.0
+            assert abs(mc - iso.predict(m).final) < 7.0
 
 
 def test_mccauley_peaks_near_one_sixth_hertz():

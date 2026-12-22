@@ -74,7 +74,7 @@ Accumulators accept a batch of drive signals of shape `(batch, n)` and can conti
 | `msdv_xyz` | % vomiting | adapted | `W_f` on all three axes. The standard defines `W_f` for the vertical axis only. |
 | `msdv_horizontal_donohew2004` | % vomiting | adapted | Weighting flat to 0.25 Hz and falling at 12 dB per octave above, as described by Donohew and Griffin (2004). The filter realisation is ours. |
 | `netdose_forstberg2000` | relative dose | adapted | Net dose with 12 min leakage (Kufver and Förstberg 1999). The motion descriptor and gain are not fixed by the accessible sources. |
-| `mccauley1976_msi` | % vomiting | equations | Closed-form incidence surface for vertical sinusoids. Coefficients as reproduced in the secondary literature. It agrees with ISO 2631-1 within 6 percentage points at 0.167 and 0.2 Hz. |
+| `mccauley1976_msi` | % vomiting | equations | Closed-form incidence surface for vertical sinusoids. Coefficients as reproduced in the secondary literature. It agrees with ISO 2631-1 within 7 percentage points at 0.167 and 0.2 Hz. |
 | `svc_bos1998_msi` | % vomiting | equations | Subjective vertical conflict for translation (Bos and Bles 1998). The simulated conflict matches the analytic transfer function `s / (tau s^2 + s + K)`. The Hill constant is unverified. |
 | `svc6dof_in3_msi` | % vomiting | equations | 6DoF-SVC with integral feedback of all three conflicts (Kamiji et al. 2007), parameters attributed to Wada et al. (2018). Assembled from later papers. |
 | `svc6dof_in1_msi` | % vomiting | verified | 6DoF-SVC IN1 (Inoue, Liu and Wada 2023). Ported from the authors' MIT-licensed MATLAB code. |

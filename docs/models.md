@@ -35,7 +35,7 @@ The abstract of the paper describes an acceleration weighting for lateral oscill
 
 ### McCauley et al. (1976) incidence surface
 
-`MSI = 100 Phi(z_a) Phi(z_t)`, `z_a = 2.128 log10 a - 9.277 log10 f - 5.809 (log10 f)^2 - 1.851`, `z_t = 1.134 z_a + 1.989 log10 t - 2.904`, with `a` the r.m.s. acceleration in g, `f` in Hz and `t` in minutes (R). The report (DTIC AD-A024709) could not be retrieved. The surface peaks at 0.16 Hz and agrees with the ISO 2631-1 prediction within 6 percentage points at 0.167 and 0.2 Hz for 0.5 to 2 m/s^2 r.m.s. and 2 h, which is the expected relation between two descriptions of the same experiments.
+`MSI = 100 Phi(z_a) Phi(z_t)`, `z_a = 2.128 log10 a - 9.277 log10 f - 5.809 (log10 f)^2 - 1.851`, `z_t = 1.134 z_a + 1.989 log10 t - 2.904`, with `a` the r.m.s. acceleration in g, `f` in Hz and `t` in minutes (R). The report (DTIC AD-A024709) could not be retrieved. The surface peaks at 0.16 Hz and agrees with the ISO 2631-1 prediction within 7 percentage points at 0.167 and 0.2 Hz for 0.5 to 2 m/s^2 r.m.s. and 2 h, which is the expected relation between two descriptions of the same experiments.
 
 ## 2. Subjective vertical conflict family
 
