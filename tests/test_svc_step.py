@@ -50,6 +50,28 @@ def test_compiled_and_interpreted_kernels_agree(integral, monkeypatch):
     for name in ("_svc_rhs", "_svc_simulate"):
         kernel = getattr(svc, name)
         monkeypatch.setattr(svc, name, getattr(kernel, "py_func", kernel))
+    monkeypatch.setattr(svc, "HAVE_NUMBA", False)
     interpreted = stage.conflict(_motion(10.0))
     assert np.isfinite(compiled).all()
     np.testing.assert_allclose(compiled, interpreted, rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize("method", ["rk4", "euler"])
+def test_interpreter_works_on_python_floats(method, monkeypatch):
+    """NumPy scalars give the same bits and make the interpreted kernel four times slower."""
+    simulate, rhs = (getattr(k, "py_func", k) for k in (svc._svc_simulate, svc._svc_rhs))
+    kinds = set()
+
+    def spy(x, w, f, a, par, dx):
+        kinds.update(type(v) for vector in (x, w, f, a, par) for v in vector)
+        rhs(x, w, f, a, par, dx)
+
+    monkeypatch.setattr(svc, "_svc_simulate", simulate)
+    monkeypatch.setattr(svc, "_svc_rhs", spy)
+    stage = svc.SVC6DoF(method=method)
+    monkeypatch.setattr(svc, "HAVE_NUMBA", False)
+    on_floats = stage.conflict(_motion(10.0))
+    assert kinds == {float}
+    monkeypatch.setattr(svc, "HAVE_NUMBA", True)
+    on_arrays = stage.conflict(_motion(10.0))
+    assert np.array_equal(on_floats, on_arrays)

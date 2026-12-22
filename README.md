@@ -12,7 +12,7 @@ pip install "motion-sickness-models[fast] @ git+https://github.com/M-Colley/moti
 
 For development, clone the repository and run `pip install -e ".[dev]"`.
 
-Python 3.11 or newer, NumPy and SciPy. The optional `fast` extra installs numba, which compiles the perception kernels and makes them more than 100 times faster. Without numba the same code runs in the interpreter and gives identical results.
+Python 3.11 or newer, NumPy and SciPy. The optional `fast` extra installs numba, which compiles the perception kernels and makes them many times faster. Without numba the same code runs in the interpreter and gives identical results.
 
 ## Use
 
