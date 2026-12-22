@@ -26,7 +26,7 @@ model = ms.get_model("svc6dof_in1_omanhill_misc")
 prediction = model.predict(journey)
 print(prediction.scale, prediction.final)  # misc, rating at the end
 
-# Recombine stages: 6DoF-SVC conflict with the Oman accumulation fitted by Irmak et al.
+# Recombine stages: 6DoF-SVC conflict with the Oman accumulation of Kotian et al. (2025)
 custom = ms.SicknessModel(
     name="svc_in1_oman",
     drive_stage=ms.svc.SVC6DoF(),
