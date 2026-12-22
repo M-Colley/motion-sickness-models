@@ -130,9 +130,13 @@ def urban_drive(
     for i in range(n):
         v_now += np.clip(target[i] - v_now, -a_lim * dt, a_lim * dt)
         v[i] = v_now
-    # Smooth the jerk with a short moving average.
-    win = max(round(1.0 * fs), 1)
-    v = np.convolve(v, np.ones(win) / win, mode="same")
+    # Smooth the jerk with a short moving average. The record starts from rest and
+    # ends at the current speed, so the padding holds these values. Zero padding at
+    # the end would brake the vehicle at more than 10 m/s^2 in the last half second.
+    win = max(round(1.0 * fs), 1) | 1
+    half = win // 2
+    padded = np.concatenate([np.zeros(half), v, np.full(half, v[-1])])
+    v = np.convolve(padded, np.ones(win) / win, mode="valid")
 
     # Curvature: raised-cosine pulses of 4 to 8 s.
     kappa = np.zeros(n)

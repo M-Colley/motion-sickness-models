@@ -14,7 +14,7 @@ from .base import (
 from .motion import G0, Motion, Visual, concatenate
 from .registry import get_model, list_models, model_names, register
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "G0",

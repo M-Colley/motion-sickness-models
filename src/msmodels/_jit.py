@@ -2,8 +2,8 @@
 
 The nonlinear perception models integrate a small ODE at every sample. With
 numba installed (``pip install motion-sickness-models[fast]``) the loops are
-compiled and run about three orders of magnitude faster. Without it the same
-code runs in the interpreter and gives identical results.
+compiled and run more than 100 times faster. Without it the same code runs in
+the interpreter and gives identical results.
 """
 
 from __future__ import annotations

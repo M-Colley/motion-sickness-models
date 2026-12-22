@@ -9,6 +9,7 @@ batch of exposures in one call.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 
 import numpy as np
@@ -16,6 +17,26 @@ from scipy import signal
 
 from . import filters
 from .base import Accumulator, Scale, param
+
+
+@lru_cache(maxsize=1024)
+def _lag_design(tau: float, fs: float, gain: float, order: int) -> np.ndarray:
+    return filters.to_sos((np.array([]), np.full(order, -1.0 / tau), gain), fs)
+
+
+def _lag_sos(tau: float, fs: float, gain: float, order: int) -> np.ndarray:
+    """Discretised lag ``gain / (s + 1 / tau)^order`` with coincident real poles.
+
+    The design costs more than filtering a short record, and closed-loop studies run
+    the same filter once per trial, so designs are cached. The caller gets a copy,
+    because ``scipy.signal.sosfilt`` accepts writable arrays only.
+    """
+    return _lag_design(tau, fs, gain, order).copy()
+
+
+def _lag2_sos(tau: float, fs: float, gain: float = 1.0) -> np.ndarray:
+    """Critically damped second-order lag ``gain / (tau s + 1)^2``."""
+    return _lag_sos(tau, fs, gain / tau**2, 2)
 
 
 def _sos_run(sos: np.ndarray, x: np.ndarray, zi: np.ndarray | None) -> tuple[np.ndarray, Any]:
@@ -62,8 +83,7 @@ class LeakyDose(Accumulator):
     scale: Scale = Scale.DOSE
 
     def run(self, drive: np.ndarray, fs: float, state: Any = None) -> tuple[np.ndarray, Any]:
-        zpk = (np.array([]), np.array([-1.0 / self.tau]), self.gain)
-        return _sos_run(filters.to_sos(zpk, fs), drive, state)
+        return _sos_run(_lag_sos(self.tau, fs, self.gain, 1), drive, state)
 
 
 @dataclass(frozen=True)
@@ -84,14 +104,7 @@ class HillLag2(Accumulator):
 
     def run(self, drive: np.ndarray, fs: float, state: Any = None) -> tuple[np.ndarray, Any]:
         h = filters.hill(drive, self.b, self.n)
-        pole = -1.0 / self.tau
-        zpk = (np.array([]), np.array([pole, pole]), self.p_max / self.tau**2)
-        return _sos_run(filters.to_sos(zpk, fs), h, state)
-
-
-def _lag2_sos(tau: float, fs: float, gain: float = 1.0) -> np.ndarray:
-    pole = -1.0 / tau
-    return filters.to_sos((np.array([]), np.array([pole, pole]), gain / tau**2), fs)
+        return _sos_run(_lag2_sos(self.tau, fs, self.p_max), h, state)
 
 
 @dataclass(frozen=True)
