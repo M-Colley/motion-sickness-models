@@ -74,7 +74,8 @@ def svc_kotian2025_am0_misc() -> SicknessModel:
             "Group-average model AM0 of Kotian et al. (2025): subjective vertical conflict "
             "with integral feedback and no efference copy, then Oman accumulation with "
             "T1 = 60 s, T2 = 7 T1, K2 = 5 K1 and exponent 0.4. K1 = 18 is their median for "
-            "vehicle-motion input. The placement of the slow-path gain follows the Irmak "
+            "the Car and Simulator dataset. Their medians for NDRT Drive and Slalom Drive are "
+            "9 and 2. The placement of the slow-path gain follows the Irmak "
             "form because the source block diagram could not be read symbol by symbol."
         ),
         status=ADAPTED,

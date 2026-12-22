@@ -126,9 +126,10 @@ def urban_drive(
         t_event += dwell + v_cruise / accel + rng.exponential(stop_every)
     v = np.empty(n)
     v_now = 0.0
-    a_lim = accel * rng.uniform(0.8, 1.2)
-    for i in range(n):
-        v_now += np.clip(target[i] - v_now, -a_lim * dt, a_lim * dt)
+    step = accel * rng.uniform(0.8, 1.2) * dt
+    # Built-ins on Python floats: np.clip on single samples dominates the run time.
+    for i, goal in enumerate(target.tolist()):
+        v_now += min(max(goal - v_now, -step), step)
         v[i] = v_now
     # Smooth the jerk with a short moving average. The record starts from rest and
     # ends at the current speed, so the padding holds these values. Zero padding at

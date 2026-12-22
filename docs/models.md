@@ -84,7 +84,7 @@ Open:
 
 ### Integration scheme
 
-The reference code advances the state with forward Euler at the sampling interval. For the IN1 constants the vertical loop has a natural frequency of 0.205 Hz and a damping ratio of 0.13. Forward Euler reduces the effective damping ratio by about `omega_n dt / 2`, which is 0.0065 at 100 Hz. At the resonance this raises the conflict amplitude by 5.0 % (`tests/test_svc_wada.py`). The library integrates with Runge-Kutta by default.
+The reference code advances the state with forward Euler at the sampling interval. For the IN1 constants the vertical loop has a natural frequency of 0.205 Hz and a damping ratio of 0.13. Forward Euler reduces the effective damping ratio by about `omega_n dt / 2`, which is 0.0065 at 100 Hz. At the resonance this raises the conflict amplitude by 5.0 % (`tests/test_svc_wada.py`). The library integrates with Runge-Kutta by default. The internal step is at most `max_step` (50 ms) and at most 2 divided by the fastest rate of the feedback loops, so that large gains within the fitting bounds do not make the integration diverge.
 
 ## 3. Oman-type accumulation
 
@@ -93,7 +93,7 @@ Structure (P: Irmak et al. 2022, Fig. 2 and Eq. 1; Inoue et al. 2024, Eq. 4): a 
 | preset | drive | K1 | K2 | tau1 | tau2 | p | source |
 |---|---|---|---|---|---|---|---|
 | `oman_irmak2022_misc` | acceleration amplitude, m/s^2 | 70.8 | 1 | 66.2 s | 502.4 s | 0.4 | P: group medians, Irmak et al. 2022 |
-| `svc_kotian2025_am0_misc` | `||Delta v||` | 18 | 90 | 60 s | 420 s | 0.4 | P: AM0, Kotian et al. 2025 (vehicle-motion input) |
+| `svc_kotian2025_am0_misc` | `||Delta v||` | 18 | 90 | 60 s | 420 s | 0.4 | P: AM0, Kotian et al. 2025 (K1 of the Car and Simulator dataset) |
 | `svc6dof_in1_omanhill_misc` | Hill of `||Delta v||`, b = 1.9 | 5.97 | n/a | 23.9 s | 277 s | n/a | P: reference code, Inoue et al. 2025 |
 
 Oman (1990) proposed time constants of about 1 and 10 min and an output exponent of 2 (S). His threshold term and gains are not given in accessible sources, so there is no `oman1990` preset.
@@ -105,6 +105,8 @@ Oman (1990) proposed time constants of about 1 and 10 min and an output exponent
 The previous bounds (K1 1e-2 to 1e4, tau1 2 to 1200 s, tau2 30 to 7200 s, p 0.1 to 3) had no source. Leave-one-participant-out group fits under them (`motion-sickness-benchmark`, K1, tau1, tau2 and p fitted with K2 = 1 and an output gain, four open datasets) end with tau1 > tau2 in 69 of 71 folds of three entrants. With the published ranges and the order, the training sum of squared errors of a fold rises by at most 0.75 %, and the mean held-out RMSE of every entrant changes by -0.009 to +0.003 rating units. The published ranges without the order let tau2 fall to 1 s on one dataset and raise its held-out RMSE by up to 0.013.
 
 Open: the paper writes the slow path of OmanHILL as a first-order lag `u_s = u_i / (beta2 s + 1)` (Eq. 2). The reference code, and this library, integrate a second-order lag. Which of the two forms produced the group-averaged parameters of the paper (Table 4) is not verified.
+
+Kotian et al. (2025) give one median K1 per dataset: 18 for Car and Simulator, 9 for NDRT Drive and 2 for Slalom Drive. `svc_kotian2025_am0_misc` uses 18.
 
 Open: Kotian et al. tie the slow gain to the fast gain as `K2 = 5 K1`. Where the slow gain enters could not be read from their block diagram, and the Irmak placement is used.
 
