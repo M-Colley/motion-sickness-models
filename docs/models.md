@@ -84,7 +84,7 @@ Open:
 
 ### Integration scheme
 
-The reference code advances the state with forward Euler at the sampling interval. For the IN1 constants the vertical loop has a natural frequency of 0.205 Hz and a damping ratio of 0.13. Forward Euler reduces the effective damping ratio by about `omega_n dt / 2`, which is 0.0065 at 100 Hz. At the resonance this raises the conflict amplitude by 5.0 % (`tests/test_svc_wada.py`). The library integrates with Runge-Kutta by default. The internal step is at most `max_step` (50 ms) and at most 2 divided by the fastest rate of the feedback loops, so that large gains within the fitting bounds do not make the integration diverge.
+The reference code advances the state with forward Euler at the sampling interval. For the IN1 constants the vertical loop has a natural frequency of 0.205 Hz and a damping ratio of 0.13. Forward Euler reduces the effective damping ratio by about `omega_n dt / 2`, which is 0.0065 at 100 Hz. At the resonance this raises the conflict amplitude by 5.0 % (`tests/test_svc_wada.py`). The library integrates with Runge-Kutta by default. The internal step is at most `max_step` (50 ms) and at most 2 divided by the fastest rate of the feedback loops, so that large gains within the fitting bounds do not make Runge-Kutta diverge. Forward Euler uses the same step, and the vertical loop also limits it to `1 / kvc`. Above `kvc` = 20 the Euler mode therefore needs a `max_step` below `1 / kvc`.
 
 ## 3. Oman-type accumulation
 

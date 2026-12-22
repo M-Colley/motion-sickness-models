@@ -188,7 +188,9 @@ class SVC6DoF(Drive):
         reduces the model to translation only.
     method : ``"rk4"`` or ``"euler"``.
     max_step : largest internal integration step in seconds. The step is
-        shorter when large feedback gains need it for a stable integration.
+        shorter when large feedback gains need it for a stable Runge-Kutta
+        integration. Forward Euler also diverges beyond ``1 / kvc``, so set a
+        smaller ``max_step`` when ``kvc`` is above 20.
         Inputs are interpolated linearly between samples. Records sampled below about
         5 Hz should be resampled first, because linear interpolation then
         attenuates the motion.
