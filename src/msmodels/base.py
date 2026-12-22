@@ -117,7 +117,11 @@ class Parametrised:
 
 
 class Drive(Parametrised, ABC):
-    """Maps motion to a non-negative scalar drive signal, one value per sample."""
+    """Maps motion to a non-negative scalar drive signal, one value per sample.
+
+    A drive stage keeps no state and starts from rest in every call. Compute the
+    drive of the whole record in one call.
+    """
 
     requires: ClassVar[frozenset[str]] = frozenset({"acc"})
     """Motion channels the stage reads: subset of acc, gyro, gravity, visual."""
@@ -131,8 +135,9 @@ class Accumulator(Parametrised, ABC):
     """Maps a drive signal to sickness over time.
 
     ``run`` starts from the rested state unless ``state`` is given. Passing the
-    returned state back in continues the same exposure, so a journey can be
-    simulated in consecutive chunks.
+    returned state back in continues the same exposure, so a drive signal can be
+    accumulated in consecutive chunks. A state belongs to one sampling rate and one
+    parameter set. ``run`` does not check either.
     """
 
     scale: ClassVar[Scale] = Scale.DOSE

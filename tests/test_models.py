@@ -148,6 +148,18 @@ def test_chunked_run_equals_single_run(acc):
     assert np.allclose(np.concatenate([first, second]), full, rtol=1e-9, atol=1e-12)
 
 
+@pytest.mark.parametrize("name", ["oman_irmak2022_misc", "netdose_forstberg2000"])
+def test_whole_drive_accumulated_in_chunks_equals_predict(name):
+    """The order that the README gives: one drive signal, then chunks with one state."""
+    model = ms.get_model(name)
+    m = ms.synth.urban_drive(10.0, 300.0, seed=1)
+    drive, state, chunks = model.drive_stage.drive(m), None, []
+    for i in range(0, m.n, 7):
+        y, state = model.accumulator.run(drive[i : i + 7], m.fs, state)
+        chunks.append(y)
+    assert np.array_equal(np.concatenate(chunks), model.predict(m).sickness)
+
+
 def test_mccauley_surface_agrees_with_iso_dose():
     """Two independent descriptions of the same HFR data agree near the sensitive band."""
     iso = ms.get_model("iso2631_msdv_z")
