@@ -187,8 +187,9 @@ class SVC6DoF(Drive):
     use_rotation : if false the angular velocity input is ignored, which
         reduces the model to translation only.
     method : ``"rk4"`` or ``"euler"``.
-    max_step : largest internal integration step in seconds. Inputs are
-        interpolated linearly between samples. Records sampled below about
+    max_step : largest internal integration step in seconds. The step is
+        shorter when large feedback gains need it for a stable integration.
+        Inputs are interpolated linearly between samples. Records sampled below about
         5 Hz should be resampled first, because linear interpolation then
         attenuates the motion.
     """
@@ -217,11 +218,30 @@ class SVC6DoF(Drive):
         x0[15:18] = g_up / self.kvc
         return x0
 
+    def _n_substeps(self, dt: float) -> int:
+        """Integration steps per sample interval ``dt``.
+
+        The step is at most ``max_step`` and at most 2 over the fastest rate of
+        the feedback loops. Classical Runge-Kutta diverges beyond 2.785 over
+        that rate. The bounds on the rates follow from the loop equations.
+        """
+        # Acceleration and vertical loops: s^2 + damping s + stiffness = 0.
+        # Proportional feedback divides the loop gain by 1 + kac.
+        if self.integral_a:
+            damping, stiffness = self.kac + 1.0 / self.tau, self.kvc / self.tau
+        else:
+            damping = 1.0 / ((1.0 + self.kac) * self.tau)
+            stiffness = self.kvc * damping
+        rate = max(damping, np.sqrt(stiffness))
+        # Integral angular velocity feedback has its pole at -(kwc + 1/taud).
+        if self.integral_w:
+            rate = max(rate, self.kwc + 1.0 / self.taud)
+        return max(int(np.ceil(dt * max(1.0 / self.max_step, rate / 2.0) - 1e-9)), 1)
+
     def conflict(self, motion: Motion) -> np.ndarray:
         """Vertical conflict vector ``v_s - hv_s`` in m/s^2, shape (n, 3)."""
         if self.method not in ("rk4", "euler"):
             raise ValueError("method must be 'rk4' or 'euler'")
-        n_sub = max(int(np.ceil(motion.dt / self.max_step - 1e-9)), 1)
         par = np.array(
             [
                 self.ka,
@@ -244,7 +264,7 @@ class SVC6DoF(Drive):
             np.ascontiguousarray(motion.acc),
             self.initial_state(-motion.gravity[0]),
             motion.dt,
-            n_sub,
+            self._n_substeps(motion.dt),
             self.method == "euler",
             par,
         )
