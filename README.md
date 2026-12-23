@@ -12,7 +12,7 @@ pip install "motion-sickness-models[fast] @ git+https://github.com/M-Colley/moti
 
 For development, clone the repository and run `pip install -e ".[dev]"`.
 
-Python 3.11 or newer, NumPy and SciPy. The optional `fast` extra installs numba, which compiles the perception kernels and makes them more than 100 times faster. Without numba the same code runs in the interpreter and gives identical results.
+Python 3.11 or newer, NumPy and SciPy. The optional `fast` extra installs numba, which compiles the perception kernels and makes them many times faster. Without numba the same code runs in the interpreter and gives identical results.
 
 ## Use
 
@@ -26,7 +26,7 @@ model = ms.get_model("svc6dof_in1_omanhill_misc")
 prediction = model.predict(journey)
 print(prediction.scale, prediction.final)  # misc, rating at the end
 
-# Recombine stages: 6DoF-SVC conflict with the Oman accumulation fitted by Irmak et al.
+# Recombine stages: 6DoF-SVC conflict with the Oman accumulation of Kotian et al. (2025)
 custom = ms.SicknessModel(
     name="svc_in1_oman",
     drive_stage=ms.svc.SVC6DoF(),
@@ -57,7 +57,7 @@ Most published models factor into two stages. `SicknessModel` composes one of ea
 | `OmanHill` | Hill saturation, slow path that sets the gain of a fast path (Inoue et al.) | two time scales |
 | `OmanPower` | slow and fast path with an output power law (Oman; Irmak et al.; Kotian et al.) | two time scales |
 
-Accumulators accept a batch of drive signals of shape `(batch, n)` and can continue from a saved state, so a journey can be simulated in chunks and many virtual passengers in one call. Parameters are declared with units and fitting bounds (`model.param_specs()`), and `model.with_params(...)` returns a modified copy. Where a source orders two parameters, such as a fast and a slow time constant, `ParamSpec.below` of the lower one names the upper one. Fitting code has to impose that order.
+Accumulators accept a batch of drive signals of shape `(batch, n)`, so many virtual passengers can be simulated in one call. They can also continue from a saved state, so a drive signal can be accumulated in chunks. A state belongs to one sampling rate and one parameter set. Drive stages keep no state and start from rest in every call, so compute the drive of the whole record first. Parameters are declared with units and fitting bounds (`model.param_specs()`), and `model.with_params(...)` returns a modified copy. Where a source orders two parameters, such as a fast and a slow time constant, `ParamSpec.below` of the lower one names the upper one. Fitting code has to impose that order.
 
 ### Conventions
 
@@ -74,7 +74,7 @@ Accumulators accept a batch of drive signals of shape `(batch, n)` and can conti
 | `msdv_xyz` | % vomiting | adapted | `W_f` on all three axes. The standard defines `W_f` for the vertical axis only. |
 | `msdv_horizontal_donohew2004` | % vomiting | adapted | Weighting flat to 0.25 Hz and falling at 12 dB per octave above, as described by Donohew and Griffin (2004). The filter realisation is ours. |
 | `netdose_forstberg2000` | relative dose | adapted | Net dose with 12 min leakage (Kufver and Förstberg 1999). The motion descriptor and gain are not fixed by the accessible sources. |
-| `mccauley1976_msi` | % vomiting | equations | Closed-form incidence surface for vertical sinusoids. Coefficients as reproduced in the secondary literature. It agrees with ISO 2631-1 within 6 percentage points at 0.167 and 0.2 Hz. |
+| `mccauley1976_msi` | % vomiting | equations | Closed-form incidence surface for vertical sinusoids. Coefficients as reproduced in the secondary literature. It agrees with ISO 2631-1 within 7 percentage points at 0.167 and 0.2 Hz. |
 | `svc_bos1998_msi` | % vomiting | equations | Subjective vertical conflict for translation (Bos and Bles 1998). The simulated conflict matches the analytic transfer function `s / (tau s^2 + s + K)`. The Hill constant is unverified. |
 | `svc6dof_in3_msi` | % vomiting | equations | 6DoF-SVC with integral feedback of all three conflicts (Kamiji et al. 2007), parameters attributed to Wada et al. (2018). Assembled from later papers. |
 | `svc6dof_in1_msi` | % vomiting | verified | 6DoF-SVC IN1 (Inoue, Liu and Wada 2023). Ported from the authors' MIT-licensed MATLAB code. |

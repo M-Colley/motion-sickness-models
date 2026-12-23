@@ -29,7 +29,7 @@ from typing import ClassVar
 
 import numpy as np
 
-from ._jit import njit
+from ._jit import HAVE_NUMBA, njit
 from .base import Drive, param
 from .motion import Motion
 
@@ -115,12 +115,12 @@ def _svc_simulate(w, f, a, x0, dt, n_sub, euler, par):
     output time-aligned at low sampling rates.
     """
     n = w.shape[0]
-    ns = x0.shape[0]
+    ns = len(x0)
     conflict = np.empty((n, 3))
-    x = x0.copy()
-    xt = np.empty(ns)
-    k1, k2, k3, k4 = np.empty(ns), np.empty(ns), np.empty(ns), np.empty(ns)
-    wi, fi, ai = np.empty(3), np.empty(3), np.empty(3)
+    # Work vectors are copies of x0, so they are arrays when compiled and lists when not.
+    x, xt = x0.copy(), x0.copy()
+    k1, k2, k3, k4 = x0.copy(), x0.copy(), x0.copy(), x0.copy()
+    wi, fi, ai = x0[:3].copy(), x0[:3].copy(), x0[:3].copy()
     h = dt / n_sub
     for k in range(3):
         conflict[0, k] = x[6 + k] - x[9 + k]
@@ -188,7 +188,9 @@ class SVC6DoF(Drive):
         reduces the model to translation only.
     method : ``"rk4"`` or ``"euler"``.
     max_step : largest internal integration step in seconds. The step is
-        shorter when large feedback gains need it for a stable integration.
+        shorter when large feedback gains need it for a stable Runge-Kutta
+        integration. Forward Euler also diverges beyond ``1 / kvc``, so set a
+        smaller ``max_step`` when ``kvc`` is above 20.
         Inputs are interpolated linearly between samples. Records sampled below about
         5 Hz should be resampled first, because linear interpolation then
         attenuates the motion.
@@ -242,6 +244,8 @@ class SVC6DoF(Drive):
         """Vertical conflict vector ``v_s - hv_s`` in m/s^2, shape (n, 3)."""
         if self.method not in ("rk4", "euler"):
             raise ValueError("method must be 'rk4' or 'euler'")
+        if motion.n == 0:
+            return np.empty((0, 3))
         par = np.array(
             [
                 self.ka,
@@ -258,16 +262,15 @@ class SVC6DoF(Drive):
             ]
         )
         gyro = motion.gyro if self.use_rotation else np.zeros_like(motion.gyro)
-        conflict, _ = _svc_simulate(
-            np.ascontiguousarray(gyro),
-            np.ascontiguousarray(motion.specific_force),
-            np.ascontiguousarray(motion.acc),
-            self.initial_state(-motion.gravity[0]),
-            motion.dt,
-            self._n_substeps(motion.dt),
-            self.method == "euler",
-            par,
-        )
+        w, f, a = (np.ascontiguousarray(v) for v in (gyro, motion.specific_force, motion.acc))
+        x0 = self.initial_state(-motion.gravity[0])
+        if not HAVE_NUMBA:
+            # Python floats take the interpreter a quarter of the time of NumPy scalars, and
+            # both are IEEE doubles. Lists and memory views return Python floats.
+            w, f, a = memoryview(w), memoryview(f), memoryview(a)
+            x0, par = x0.tolist(), par.tolist()
+        n_sub, euler = self._n_substeps(motion.dt), self.method == "euler"
+        conflict, _ = _svc_simulate(w, f, a, x0, motion.dt, n_sub, euler, par)
         return conflict
 
     def drive(self, motion: Motion) -> np.ndarray:

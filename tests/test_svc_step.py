@@ -50,6 +50,37 @@ def test_compiled_and_interpreted_kernels_agree(integral, monkeypatch):
     for name in ("_svc_rhs", "_svc_simulate"):
         kernel = getattr(svc, name)
         monkeypatch.setattr(svc, name, getattr(kernel, "py_func", kernel))
+    monkeypatch.setattr(svc, "HAVE_NUMBA", False)
     interpreted = stage.conflict(_motion(10.0))
     assert np.isfinite(compiled).all()
     np.testing.assert_allclose(compiled, interpreted, rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize("kvc", [25.0, 50.0, 100.0])
+def test_euler_is_stable_below_the_documented_step(kvc):
+    """With the default ``max_step`` the Euler conflict of these gains grows without limit."""
+    m = _motion(20.0)
+    exact = svc.SVC6DoF(kvc=kvc).conflict(m)
+    euler = svc.SVC6DoF(kvc=kvc, method="euler", max_step=0.9 / kvc).conflict(m)
+    assert np.max(np.abs(euler)) < 1.5 * np.max(np.abs(exact))
+
+
+@pytest.mark.parametrize("method", ["rk4", "euler"])
+def test_interpreter_works_on_python_floats(method, monkeypatch):
+    """NumPy scalars give the same bits and make the interpreted kernel four times slower."""
+    simulate, rhs = (getattr(k, "py_func", k) for k in (svc._svc_simulate, svc._svc_rhs))
+    kinds = set()
+
+    def spy(x, w, f, a, par, dx):
+        kinds.update(type(v) for vector in (x, w, f, a, par) for v in vector)
+        rhs(x, w, f, a, par, dx)
+
+    monkeypatch.setattr(svc, "_svc_simulate", simulate)
+    monkeypatch.setattr(svc, "_svc_rhs", spy)
+    stage = svc.SVC6DoF(method=method)
+    monkeypatch.setattr(svc, "HAVE_NUMBA", False)
+    on_floats = stage.conflict(_motion(10.0))
+    assert kinds == {float}
+    monkeypatch.setattr(svc, "HAVE_NUMBA", True)
+    on_arrays = stage.conflict(_motion(10.0))
+    assert np.array_equal(on_floats, on_arrays)

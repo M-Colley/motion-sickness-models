@@ -145,10 +145,12 @@ def urban_drive(
     while t_event < duration:
         length = rng.uniform(4.0, 8.0)
         i0 = round(t_event * fs)
-        i1 = min(i0 + round(length * fs), n)
+        n_turn = round(length * fs)
+        i1 = min(i0 + n_turn, n)
         v_ref = max(float(np.mean(v[i0:i1])) if i1 > i0 else v_cruise, 3.0)
         peak = rng.choice([-1.0, 1.0]) * lateral * rng.uniform(0.6, 1.2) / v_ref**2
-        phase = np.linspace(0.0, 2.0 * np.pi, max(i1 - i0, 1), endpoint=False)
+        # The end of the record cuts a turn. It must not squeeze the pulse.
+        phase = np.linspace(0.0, 2.0 * np.pi, n_turn, endpoint=False)[: i1 - i0]
         kappa[i0:i1] += peak * 0.5 * (1.0 - np.cos(phase))
         t_event += length + rng.exponential(turn_every)
 

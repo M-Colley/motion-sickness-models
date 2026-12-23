@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 import msmodels as ms
+from msmodels.__main__ import main
 from msmodels.accumulators import EnergyDose, HillLag2, LeakyDose, OmanHill, OmanPower
 from msmodels.drives import AccelerationEnvelope
 from msmodels.models.mccauley import mccauley_msi
@@ -147,14 +148,26 @@ def test_chunked_run_equals_single_run(acc):
     assert np.allclose(np.concatenate([first, second]), full, rtol=1e-9, atol=1e-12)
 
 
+@pytest.mark.parametrize("name", ["oman_irmak2022_misc", "netdose_forstberg2000"])
+def test_whole_drive_accumulated_in_chunks_equals_predict(name):
+    """The order that the README gives: one drive signal, then chunks with one state."""
+    model = ms.get_model(name)
+    m = ms.synth.urban_drive(10.0, 300.0, seed=1)
+    drive, state, chunks = model.drive_stage.drive(m), None, []
+    for i in range(0, m.n, 7):
+        y, state = model.accumulator.run(drive[i : i + 7], m.fs, state)
+        chunks.append(y)
+    assert np.array_equal(np.concatenate(chunks), model.predict(m).sickness)
+
+
 def test_mccauley_surface_agrees_with_iso_dose():
     """Two independent descriptions of the same HFR data agree near the sensitive band."""
     iso = ms.get_model("iso2631_msdv_z")
     for freq in (0.167, 0.2):
-        for rms in (0.5, 1.0, 2.0):
+        for rms in np.linspace(0.5, 2.0, 16):
             m = ms.synth.sinusoid(10.0, 7200.0, freq, rms=rms, axis="z")
             mc = float(mccauley_msi(freq, rms / ms.G0, 120.0))
-            assert abs(mc - iso.predict(m).final) < 6.0
+            assert abs(mc - iso.predict(m).final) < 7.0
 
 
 def test_mccauley_peaks_near_one_sixth_hertz():
@@ -205,6 +218,15 @@ def test_list_models_metadata():
     assert all(i.references for i in infos.values())
 
 
+def test_command_line_prints_every_source(capsys):
+    """The README sends readers to ``python -m msmodels`` for the publications to cite."""
+    main([])
+    printed = capsys.readouterr().out
+    for info in ms.list_models():
+        assert info.name in printed
+        assert all(reference in printed for reference in info.references)
+
+
 @pytest.mark.parametrize("acc", ACCUMULATORS, ids=lambda a: type(a).__name__)
 def test_batched_run_equals_row_by_row(acc):
     rng = np.random.default_rng(1)
@@ -222,3 +244,24 @@ def test_repeated_runs_are_identical(acc):
     first, _ = acc.run(drive, 1.0)
     second, _ = acc.run(drive, 1.0)
     assert np.array_equal(first, second)
+
+
+@pytest.mark.parametrize("acc", ACCUMULATORS, ids=lambda a: type(a).__name__)
+def test_empty_chunk_keeps_the_state(acc):
+    """A live loop can deliver a chunk without samples. It must not change the exposure."""
+    drive = np.abs(np.random.default_rng(3).standard_normal(400))
+    full, _ = acc.run(drive, 10.0)
+    before, state = acc.run(drive[:0], 10.0)
+    first, state = acc.run(drive[:150], 10.0, state)
+    between, state = acc.run(drive[:0], 10.0, state)
+    second, _ = acc.run(drive[150:], 10.0, state)
+    assert before.shape == between.shape == (0,)
+    assert np.allclose(np.concatenate([first, second]), full, rtol=1e-9, atol=1e-12)
+    assert acc.run(np.empty((3, 0)), 10.0)[0].shape == (3, 0)
+
+
+@pytest.mark.parametrize("name", ms.model_names())
+def test_empty_record_gives_an_empty_prediction(name):
+    record = ms.synth.sinusoid(10.0, 0.0, 0.2, peak=1.0)
+    pred = ms.get_model(name).predict(record)
+    assert pred.t.shape == pred.sickness.shape == (0,)

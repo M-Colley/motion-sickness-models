@@ -44,6 +44,8 @@ def _sos_run(sos: np.ndarray, x: np.ndarray, zi: np.ndarray | None) -> tuple[np.
     x = np.asarray(x, dtype=float)
     if zi is None:
         zi = np.zeros((sos.shape[0], *x.shape[:-1], 2))
+    if x.shape[-1] == 0:  # scipy cannot filter an empty chunk, and the state stays as it is
+        return x, zi
     return signal.sosfilt(sos, x, axis=-1, zi=zi)
 
 

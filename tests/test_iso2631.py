@@ -65,6 +65,28 @@ def test_digital_filter_matches_analog_prototype():
     assert np.sqrt(np.mean(steady**2)) == pytest.approx(gain * rms, rel=5e-3)
 
 
+def test_drive_stage_designs_its_filter_once(monkeypatch):
+    """Closed-loop studies run the same drive stage once per trial. The design is the slow part."""
+    designs = []
+    zpk2sos = filters.signal.zpk2sos
+    monkeypatch.setattr(filters.signal, "zpk2sos", lambda *a: designs.append(a) or zpk2sos(*a))
+    m = ms.synth.sinusoid(11.7, 60.0, 0.2, rms=1.0)
+    stage = ms.get_model("iso2631_msdv_z").drive_stage
+    first, second = stage.drive(m), stage.drive(m)
+    assert len(designs) == 1
+    assert np.array_equal(first, second)
+
+
+def test_cached_filters_are_safe_from_the_caller():
+    zpk = filters.iso2631_wf_zpk()
+    sos = filters.to_sos(zpk, 10.0)
+    expected = sos.copy()
+    sos[:] = 0.0
+    assert np.array_equal(filters.to_sos(zpk, 10.0), expected)
+    with pytest.raises(ValueError, match="read-only"):
+        zpk[1][0] = 0.0
+
+
 def test_msdv_of_stationary_sinusoid():
     # MSDV = a_w,rms * sqrt(T) for stationary motion (ISO 2631-1, 9.2).
     fs, freq, rms, dur = 10.0, 0.2, 1.0, 3600.0

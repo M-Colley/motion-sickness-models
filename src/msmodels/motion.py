@@ -15,6 +15,7 @@ Conventions
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import Any
@@ -181,8 +182,12 @@ class Motion:
 
     def crop(self, t0: float = 0.0, t1: float | None = None) -> Motion:
         """Return the samples with ``t0 <= t < t1``."""
-        i0 = max(round(t0 * self.fs), 0)
-        i1 = self.n if t1 is None else min(round(t1 * self.fs), self.n)
+
+        def index(t: float) -> int:
+            """First sample at or after ``t``. The tolerance absorbs the rounding of ``t * fs``."""
+            return min(max(math.ceil(t * self.fs - 1e-6), 0), self.n)
+
+        i0, i1 = index(t0), self.n if t1 is None else index(t1)
         vis = self.visual
         if vis is not None:
             vis = Visual(
@@ -203,11 +208,23 @@ class Motion:
         """Resample to ``fs_new`` with a polyphase anti-aliasing filter."""
         if np.isclose(fs_new, self.fs):
             return self
-        ratio = Fraction(fs_new / self.fs).limit_denominator(1000)
+        # The filter grows with the denominator, so the search starts small. A low target rate
+        # can need more than 1000: 99.96 Hz to 10 Hz is 250/2499, 2048 Hz to 1 Hz is 1/2048.
+        for limit in (10**3, 10**4, 10**5):
+            ratio = Fraction(fs_new / self.fs).limit_denominator(limit)
+            if math.isclose(self.fs * ratio, fs_new, rel_tol=1e-6):
+                break
         up, down = ratio.numerator, ratio.denominator
 
         def rs(x: np.ndarray | None) -> np.ndarray | None:
-            return None if x is None else resample_poly(x, up, down, axis=0, padtype="line")
+            if x is None:
+                return None
+            if len(x) < 2:  # one sample gives no line to extend the record with
+                return np.repeat(x, math.ceil(up / down), axis=0)
+            # The branches of the polyphase filter differ by up to 7e-4 in their gain at 0 Hz,
+            # which makes a constant gravity oscillate. The mean is therefore not filtered.
+            mean = x.mean(axis=0)
+            return mean + resample_poly(x - mean, up, down, axis=0, padtype="line")
 
         vis = self.visual
         if vis is not None:

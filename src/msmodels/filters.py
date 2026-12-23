@@ -9,6 +9,8 @@ the reference for unit tests against tabulated standard values.
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import numpy as np
 from scipy import signal
 
@@ -46,6 +48,8 @@ def cascade(*stages: ZPK) -> ZPK:
     z = np.concatenate([np.atleast_1d(s[0]) for s in stages]) if stages else np.array([])
     p = np.concatenate([np.atleast_1d(s[1]) for s in stages]) if stages else np.array([])
     k = float(np.prod([s[2] for s in stages])) if stages else 1.0
+    # The standard weightings are cached and shared, so nobody may change them in place.
+    z.flags.writeable = p.flags.writeable = False
     return z, p, k
 
 
@@ -57,16 +61,28 @@ def frequency_response(zpk: ZPK, freq_hz: np.ndarray | float) -> np.ndarray:
     return h
 
 
-def to_sos(zpk: ZPK, fs: float) -> np.ndarray:
-    """Discretise an analog prototype into second-order sections."""
-    z, p, k = zpk
-    zd, pd, kd = signal.bilinear_zpk(z, p, k, fs)
+@lru_cache(maxsize=1024)
+def _design(z: tuple[complex, ...], p: tuple[complex, ...], k: float, fs: float) -> np.ndarray:
+    zd, pd, kd = signal.bilinear_zpk(np.array(z), np.array(p), k, fs)
     return signal.zpk2sos(zd, pd, kd)
+
+
+def to_sos(zpk: ZPK, fs: float) -> np.ndarray:
+    """Discretise an analog prototype into second-order sections.
+
+    Designs are cached. For a record of a few minutes the design of ``W_f`` takes
+    longer than the filtering. The caller gets a copy.
+    """
+    z, p, k = zpk
+    return _design(tuple(np.ravel(z)), tuple(np.ravel(p)), k, fs).copy()
 
 
 def apply(zpk: ZPK, x: np.ndarray, fs: float, axis: int = 0) -> np.ndarray:
     """Filter ``x`` along ``axis`` from rest (zero initial state)."""
-    return signal.sosfilt(to_sos(zpk, fs), np.asarray(x, dtype=float), axis=axis)
+    x = np.asarray(x, dtype=float)
+    if x.size == 0:  # scipy cannot filter an empty record
+        return x
+    return signal.sosfilt(to_sos(zpk, fs), x, axis=axis)
 
 
 def lowpass1(x: np.ndarray, fs: float, tau: float, axis: int = 0) -> np.ndarray:
@@ -93,6 +109,7 @@ def hill(x: np.ndarray, b: float, n: float = 2.0) -> np.ndarray:
 _BUTTER_Q = 1.0 / np.sqrt(2.0)
 
 
+@lru_cache(maxsize=1)
 def iso2631_wf_zpk() -> ZPK:
     """ISO 2631-1:1997 motion sickness weighting ``W_f`` (vertical, z axis).
 
@@ -109,6 +126,7 @@ def iso2631_wf_zpk() -> ZPK:
     )
 
 
+@lru_cache(maxsize=1)
 def donohew2004_lateral_zpk() -> ZPK:
     """Realisation of the lateral weighting described by Donohew and Griffin (2004).
 
