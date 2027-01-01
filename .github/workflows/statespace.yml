@@ -32,10 +32,10 @@ jobs:
           cache: pip
       - run: pip install -e ".[examples]"
       - name: Simulate and fit
-        # Parts 1 to 10 check the calibration, 20 simulations each. Parts 11 to 14 simulate 48
-        # journeys without a cue, the planned number of a road study, 8 simulations each.
+        # Parts 1 to 10 check the calibration, 20 simulations each. Parts 11 to 14 simulate a
+        # road study with 48 persons, each without a cue and with three cues, 4 simulations each.
         run: |
-          if [ ${{ matrix.part }} -le 10 ]; then n=5; study="--dial"; else n=2; study="--persons 48 --journeys 1"; fi
+          if [ ${{ matrix.part }} -le 10 ]; then n=5; study="--dial"; else n=1; study="--persons 48 --journeys 4 --draws 500"; fi
           for k in 1 2 3 4; do
             python examples/statespace_calibration.py $study --simulations $n \
               --seed ${{ matrix.part }}$k --out ranks_${{ matrix.part }}_$k.csv &
@@ -88,7 +88,7 @@ jobs:
           pip install -e ".[examples]"
           pip install "motion-sickness-benchmark @ git+https://github.com/M-Colley/motion-sickness-benchmark"
       - name: Fit
-        run: python examples/glasgow_statespace.py --warmup 500 --draws 2000 --out glasgow
+        run: python examples/glasgow_statespace.py --warmup 500 --draws 1000 --out glasgow
       - name: Report
         run: |
           for f in glasgow/*.csv; do

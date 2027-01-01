@@ -29,16 +29,18 @@ UNBOUNDED = ("effect_condition", "log_person", "log_journey")
 
 
 def study(persons: int, journeys: int) -> dict:
-    """Journeys of 30 min with one rating per minute. Every second journey has a cue."""
+    """Journeys of 30 min with one rating per minute.
+
+    The first journey of every person has no cue, and every other journey has a cue of its own.
+    """
     n = persons * journeys
-    design = dict(
+    return dict(
         drive=np.random.default_rng(0).gamma(4.0, 0.25, size=(n, MINUTES)),
         rated=np.ones((n, MINUTES), bool),
         person=np.repeat(np.arange(persons), journeys),
         first=np.zeros(n, int),
+        conditions=np.tile(np.eye(journeys)[:, 1:], (persons, 1)),
     )
-    cue = np.tile(np.arange(journeys) % 2, persons).astype(float)
-    return design | (dict(conditions=cue[:, None]) if journeys > 1 else {})
 
 
 def calibrate(
@@ -128,7 +130,7 @@ if __name__ == "__main__":
     parser.add_argument("--simulations", type=int, default=100)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--persons", type=int, default=10)
-    parser.add_argument("--journeys", type=int, default=2, help="journeys per person")
+    parser.add_argument("--journeys", type=int, default=2, help="per person, at least 2")
     parser.add_argument("--warmup", type=int, default=300)
     parser.add_argument("--draws", type=int, default=1000)
     parser.add_argument("--dial", action="store_true", help="ratings from a dial that is held")
