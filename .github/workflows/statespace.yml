@@ -1,0 +1,99 @@
+name: State-space results
+
+# Repeats the calculations behind docs/statespace.md. The fit downloads the open data from Zenodo.
+# Start it from the Actions tab. It also runs for a pull request that changes this file.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [".github/workflows/statespace.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: statespace-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # One thread per chain or simulation is as fast as four.
+  XLA_FLAGS: "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+
+jobs:
+  calibration:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -e ".[examples]"
+      - name: Simulate and fit
+        # Parts 1 to 10 check the calibration, 20 simulations each. Parts 11 and 12 simulate
+        # 48 journeys without a cue, the planned number of a road study, to see what it can learn.
+        run: |
+          if [ ${{ matrix.part }} -le 10 ]; then n=5; study="--dial"; else n=3; study="--persons 48 --journeys 1"; fi
+          for k in 1 2 3 4; do
+            python examples/statespace_calibration.py $study --simulations $n \
+              --seed ${{ matrix.part }}$k --out ranks_${{ matrix.part }}_$k.csv &
+          done
+          wait
+          ls ranks_${{ matrix.part }}_[1-4].csv
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ranks-${{ matrix.part }}
+          path: ranks_*.csv
+
+  summary:
+    needs: calibration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -e ".[examples]"
+      - uses: actions/download-artifact@v8
+        with:
+          path: ranks
+          merge-multiple: true
+      - name: Summarise
+        run: |
+          cd ranks && mkdir planned && mv ranks_11_* ranks_12_* planned
+          python ../examples/statespace_calibration.py --summarise ranks_*.csv --out calibration.csv
+          python ../examples/statespace_calibration.py --summarise planned/*.csv --out planned.csv
+          for f in calibration planned; do
+            { echo "### $f"; echo '```'; cat $f.csv; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: calibration
+          path: ranks
+
+  glasgow:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install
+        run: |
+          pip install -e ".[examples]"
+          pip install "motion-sickness-benchmark @ git+https://github.com/M-Colley/motion-sickness-benchmark"
+      - name: Fit
+        run: python examples/glasgow_statespace.py --warmup 400 --draws 1000 --out glasgow
+      - name: Report
+        run: |
+          for f in glasgow/*.csv; do
+            { echo "### $f"; echo '```'; cat "$f"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: glasgow
+          path: glasgow

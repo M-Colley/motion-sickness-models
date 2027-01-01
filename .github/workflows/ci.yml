@@ -51,3 +51,19 @@ jobs:
           pip install -e . pytest
       - name: Test
         run: pytest -q
+
+  bayes:
+    # The state-space model needs JAX, so its tests are skipped in the other jobs.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[bayes]" pytest
+      - name: Test
+        run: pytest -q tests/test_statespace.py

@@ -19,6 +19,7 @@ keywords = [
   "ISO 2631",
   "MSDV",
   "automated vehicles",
+  "state-space model",
 ]
 classifiers = [
   "Development Status :: 3 - Alpha",
@@ -35,6 +36,10 @@ dependencies = ["numpy>=2.0", "scipy>=1.13"]
 
 [project.optional-dependencies]
 fast = ["numba>=0.61"]
+# Hierarchical state-space model (msmodels.statespace). dynamax installs tfp-nightly.
+bayes = ["numpyro>=0.23", "dynamax>=1.0.3"]
+# Scripts in examples/
+examples = ["motion-sickness-models[bayes]", "arviz>=1.4", "simuk>=0.3", "pandas>=2.3", "matplotlib>=3.10"]
 dev = ["pytest>=8", "ruff>=0.17", "numba>=0.61"]
 
 [project.urls]

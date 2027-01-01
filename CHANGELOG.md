@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `msmodels.statespace`, a hierarchical Bayesian state-space model of ratings (optional extra `bayes`, NumPyro and dynamax). The latent state is the leaky dose with a personal level, and the forward algorithm gives the exact likelihood of the ordinal ratings on a grid.
+- `examples/glasgow_statespace.py` fits the model to the open in-car study of Pöhlmann et al. (2024). `examples/statespace_calibration.py` checks it by simulation-based calibration. `docs/statespace.md` reports both.
+
 ## 0.2.1 (2026-12-23)
 
 ### Fixed

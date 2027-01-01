@@ -12,7 +12,7 @@ pip install "motion-sickness-models[fast] @ git+https://github.com/M-Colley/moti
 
 For development, clone the repository and run `pip install -e ".[dev]"`.
 
-Python 3.11 or newer, NumPy and SciPy. The optional `fast` extra installs numba, which compiles the perception kernels and makes them many times faster. Without numba the same code runs in the interpreter and gives identical results.
+Python 3.11 or newer, NumPy and SciPy. The optional `bayes` extra installs NumPyro and dynamax for the [state-space model of ratings](#ratings-of-several-persons). The optional `fast` extra installs numba, which compiles the perception kernels and makes them many times faster. Without numba the same code runs in the interpreter and gives identical results.
 
 ## Use
 
@@ -89,6 +89,10 @@ Status values:
 - **adapted**: a published idea with documented implementation choices where the source is silent.
 
 `docs/models.md` gives the equations, parameter provenance, open questions, and the models that are catalogued without an implementation.
+
+### Ratings of several persons
+
+`msmodels.statespace` fits ratings of many journeys at once (extra `bayes`). It is a hierarchical Bayesian version of the leaky dose: every person has a level, the dose is uncertain, and the ratings are ordinal. The forward algorithm gives the exact likelihood on a grid of the latent state. [docs/statespace.md](docs/statespace.md) describes the model, its calibration on simulated studies, and a fit to an open in-car study.
 
 ### What is still open
 
