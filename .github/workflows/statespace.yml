@@ -1,11 +1,9 @@
 name: State-space results
 
 # Repeats the calculations behind docs/statespace.md. The fit downloads the open data from Zenodo.
-# Start it from the Actions tab. It also runs for a pull request that changes this file.
+# Start it from the Actions tab. It takes about one hour.
 on:
   workflow_dispatch:
-  pull_request:
-    paths: [".github/workflows/statespace.yml"]
 
 permissions:
   contents: read
@@ -64,8 +62,7 @@ jobs:
       - name: Summarise
         run: |
           cd ranks && mkdir planned && mv ranks_1[1-4]_* planned
-          python ../examples/statespace_calibration.py --summarise ranks_*.csv \
-            --out calibration.csv --figure calibration.png
+          python ../examples/statespace_calibration.py --summarise ranks_*.csv --out calibration.csv
           python ../examples/statespace_calibration.py --summarise planned/*.csv --out planned.csv
           for f in calibration planned; do
             { echo "### $f"; echo '```'; cat $f.csv; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,11 @@
+feature,observed,median,low,high,share_below
+mean rating,0.6848,0.7121,0.5341,0.9115,0.4038
+share of ratings of 0,0.6405,0.6491,0.5903,0.7104,0.411
+share of journeys that reach 2,0.3725,0.3725,0.2941,0.4706,0.5052
+share of journeys that reach 4,0.1373,0.1569,0.0784,0.2353,0.4315
+"last rating, matched",1.0588,1.0,0.5882,1.5294,0.6392
+"last rating, gain",1.2941,1.3529,0.8235,2.0588,0.459
+"last rating, attenuation",1.6471,1.3529,0.8235,2.0,0.792
+share of minutes with a change,0.0775,0.0926,0.073,0.1158,0.1158
+share of changes that are decreases,0.2069,0.2857,0.22,0.3478,0.026
+SD between persons of the mean rating,0.868,0.8208,0.5864,1.1145,0.6075

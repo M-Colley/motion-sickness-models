@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 import simuk
 from numpyro.infer import NUTS, Predictive, init_to_median
-from scipy.stats import kstest, kstwo
+from scipy.stats import kstest
 
 from msmodels.statespace import rated_dose_model
 
@@ -102,29 +102,6 @@ def summarise(table: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows).round(3)
 
 
-def figure(table: pd.DataFrame, path: str) -> None:
-    """Empirical distribution of the ranks minus the uniform distribution, for every parameter."""
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    plt.rcParams.update({"font.size": 8, "axes.spines.top": False, "axes.spines.right": False})
-    fig, ax = plt.subplots(figsize=(3.5, 2.6))
-    u = (table["rank"] + 0.5) / (table["draws"] + 1)
-    n = table.groupby("parameter").size().min()
-    grid = np.linspace(0.0, 1.0, 101)
-    limit = kstwo.ppf(0.95, n)  # 95 % band of the Kolmogorov-Smirnov test
-    ax.fill_between([0, 1], -limit, limit, color="0.9", lw=0)
-    for _, x in u.groupby(table["parameter"]):
-        ax.plot(grid, (x.to_numpy()[:, None] <= grid).mean(axis=0) - grid, color="#1F5FA8", lw=0.8)
-    ax.axhline(0, color="0.4", lw=0.8)
-    ax.set(xlim=(0, 1), ylim=(-1.6 * limit, 1.6 * limit))
-    ax.set(xlabel="Rank of the true value (scaled)", ylabel="Difference from uniform")
-    fig.tight_layout()
-    fig.savefig(path, dpi=200)
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--simulations", type=int, default=100)
@@ -135,15 +112,11 @@ if __name__ == "__main__":
     parser.add_argument("--draws", type=int, default=1000)
     parser.add_argument("--dial", action="store_true", help="ratings from a dial that is held")
     parser.add_argument("--summarise", nargs="+", help="tables of ranks to summarise")
-    parser.add_argument("--figure", help="file for the figure of the summarised ranks")
     parser.add_argument("--out", default="ranks.csv")
     args = parser.parse_args()
     if args.summarise:
-        table = pd.concat([pd.read_csv(f) for f in args.summarise])
-        summary = summarise(table)
+        summary = summarise(pd.concat([pd.read_csv(f) for f in args.summarise]))
         summary.to_csv(args.out, index=False)
-        if args.figure:
-            figure(table, args.figure)
         raise SystemExit(print(summary.to_string(index=False)))
     logging.getLogger("simuk").setLevel(logging.WARNING)
     # Every simulation has the same program, so a cache saves the compilation.
