@@ -17,12 +17,10 @@ from pathlib import Path
 
 import arviz as az
 import jax
-import jax.numpy as jnp
 import numpy as np
 import numpyro
 import pandas as pd
-from numpyro.infer import MCMC, NUTS, Predictive, init_to_value
-from numpyro.infer.reparam import LocScaleReparam
+from numpyro.infer import MCMC, NUTS, Predictive
 
 numpyro.set_host_device_count(4)  # parallel chains, has no effect after the import of dynamax
 
@@ -81,31 +79,11 @@ def arrays(rows: list[dict]) -> tuple[dict, np.ndarray]:
 def fit(
     design: dict, rating: np.ndarray, warmup: int = 500, draws: int = 500, seed: int = 0
 ) -> MCMC:
-    """Four chains of the No-U-Turn sampler.
-
-    The ratings of a journey say more about its level the higher they are. A level is therefore
-    sampled relative to the level of the person (non-centred) for a journey without a rating above
-    zero, and on its own scale (centred) to a growing extent for higher ratings. The chains start
-    close to the highest ratings, and short trees save time in the warm-up.
-    """
-    highest = np.where(design["rated"], rating, 0).max(axis=1)
-    start = np.log(highest + 0.3)
-    persons = design["person"].max() + 1
-    values = dict(
-        log_person=np.array([start[design["person"] == i].mean() for i in range(persons)]),
-        log_journey=start,
-        sd_person=1.0,
-        sd_journey=0.5,
-    )
-    model = numpyro.handlers.reparam(
-        partial(rated_dose_model, dial=True, **design),
-        config={"log_journey": LocScaleReparam(centered=jnp.asarray(highest / (highest + 2.0)))},
-    )
+    """Four chains of the No-U-Turn sampler. Short trees save time in the warm-up."""
     kernel = NUTS(
-        model,
+        partial(rated_dose_model, dial=True, **design),
         target_accept_prob=0.9,
         max_tree_depth=(6, 10),
-        init_strategy=init_to_value(values=values),
     )
     mcmc = MCMC(kernel, num_warmup=warmup, num_samples=draws, num_chains=4)
     mcmc.run(jax.random.PRNGKey(seed), rating=rating, extra_fields=("diverging", "num_steps"))
@@ -245,9 +223,15 @@ def figure(path: Path, design: dict, rating: np.ndarray, simulated: np.ndarray, 
         index = np.take_along_axis(order, np.minimum(taken, minutes - 1), axis=1)
         return np.take_along_axis(y, index, axis=-1)
 
-    titles = dict(matched="Matched visual speed", gain="Faster", attenuation="Slower")
-    plt.rcParams.update({"font.size": 8, "axes.spines.top": False, "axes.spines.right": False})
-    fig, axes = plt.subplot_mosaic([["matched", *CONDITIONS, "level"]], figsize=(7.2, 2.7))
+    titles = dict(matched="Matched", gain="Faster", attenuation="Slower")
+    plt.rcParams.update({"font.size": 8, "legend.fontsize": 7, "legend.title_fontsize": 7})
+    plt.rcParams.update({"axes.spines.top": False, "axes.spines.right": False})
+    fig, axes = plt.subplot_mosaic(
+        [["matched", *CONDITIONS, "level"]],
+        figsize=(7.2, 2.6),
+        width_ratios=[1, 1, 1, 1.3],
+        layout="constrained",
+    )
     observed = held(rating)
     repeated = np.stack([held(y) for y in simulated])
     x = np.arange(1, minutes + 1)
@@ -256,24 +240,24 @@ def figure(path: Path, design: dict, rating: np.ndarray, simulated: np.ndarray, 
         low, high = np.quantile(repeated[:, members].mean(axis=1), [0.05, 0.95], axis=0)
         ax.fill_between(x, low, high, color="0.85", lw=0, label="90 % predictive interval")
         ax.plot(x, observed[members].mean(axis=0), color="#1F5FA8", lw=1.6, label="observed mean")
-        ax.set(title=titles[name], ylim=(0, 2.6), xlim=(0, minutes), xlabel="Minutes in motion")
-        ax.title.set_fontsize(8)
+        ax.set(ylim=(0, 2.6), xlim=(0, minutes), xlabel="Minutes in motion")
+        ax.set_title(f"{titles[name]} visual speed", fontsize=8, loc="left")
         if name != "matched":
             ax.set_yticklabels([])
     axes["matched"].set_ylabel("Rating (MISC)")
-    axes["matched"].legend(frameon=False, fontsize=7, loc="upper left")
+    axes["matched"].legend(frameon=False, loc="upper left")
     table = table.sort_values("level").reset_index(drop=True)
     ax, never = axes["level"], table.highest_rating == 0
     for k, row in table.iterrows():
         ax.plot([row.low, row.high], [k, k], color="0.6", lw=1.2, zorder=1)
-    for mask, face, label in ((~never, "#1F5FA8", "rated above 0"), (never, "white", "always 0")):
+    for mask, face, label in ((~never, "#1F5FA8", "above 0"), (never, "white", "always 0")):
         ax.scatter(
             table.level[mask], table.index[mask], s=16, c=face, ec="#1F5FA8", zorder=2, label=label
         )
-    ax.set(xscale="log", yticks=[], xlabel="Level after 20 min (MISC points)", ylabel="Persons")
+    ax.set(xscale="log", yticks=[], xlabel="Rating points in 20 min", ylabel="Persons")
+    ax.set_title("Level of each person", fontsize=8, loc="left")
     ax.set_xticks([0.01, 0.1, 1, 10], ["0.01", "0.1", "1", "10"])
-    ax.legend(frameon=False, fontsize=7, loc="upper left", handletextpad=0.1)
-    fig.tight_layout(w_pad=0.6)
+    ax.legend(title="Ratings", frameon=False, loc="lower right", handletextpad=0.1).set(zorder=3)
     fig.savefig(path, dpi=200)
     plt.close(fig)
 

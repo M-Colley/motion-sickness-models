@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 import simuk
 from numpyro.infer import NUTS, Predictive
-from scipy.stats import kstest
+from scipy.stats import kstest, kstwo
 
 from msmodels.statespace import rated_dose_model
 
@@ -48,7 +48,7 @@ def calibrate(
 
     Of the effects that exist per person or journey, the table holds the first one.
     """
-    settings = dict(num_warmup=warmup, num_samples=draws, thinning=2)
+    settings = dict(num_warmup=warmup, num_samples=draws, thinning=5)
     model = partial(rated_dose_model, dial=dial, **design)
     sbc = simuk.SBC(
         NUTS(model, target_accept_prob=0.9),
@@ -58,7 +58,7 @@ def calibrate(
         data_dir=dict(rating=np.zeros(design["drive"].shape, int)),
     )
     sbc.run_simulations()
-    names = sbc.var_names
+    names = [name for name in sbc.posteriors[0] if not name.endswith("_decentered")]
     prior = Predictive(model, num_samples=4000, return_sites=names)(jax.random.PRNGKey(seed))
 
     def first(name: str, x) -> np.ndarray:
@@ -100,6 +100,29 @@ def summarise(table: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows).round(3)
 
 
+def figure(table: pd.DataFrame, path: str) -> None:
+    """Empirical distribution of the ranks minus the uniform distribution, for every parameter."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    plt.rcParams.update({"font.size": 8, "axes.spines.top": False, "axes.spines.right": False})
+    fig, ax = plt.subplots(figsize=(3.5, 2.6))
+    u = (table["rank"] + 0.5) / (table["draws"] + 1)
+    n = table.groupby("parameter").size().min()
+    grid = np.linspace(0.0, 1.0, 101)
+    limit = kstwo.ppf(0.95, n)  # 95 % band of the Kolmogorov-Smirnov test
+    ax.fill_between([0, 1], -limit, limit, color="0.9", lw=0)
+    for _, x in u.groupby(table["parameter"]):
+        ax.plot(grid, (x.to_numpy()[:, None] <= grid).mean(axis=0) - grid, color="#1F5FA8", lw=0.8)
+    ax.axhline(0, color="0.4", lw=0.8)
+    ax.set(xlim=(0, 1), ylim=(-1.6 * limit, 1.6 * limit))
+    ax.set(xlabel="Rank of the true value (scaled)", ylabel="Difference from uniform")
+    fig.tight_layout()
+    fig.savefig(path, dpi=200)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--simulations", type=int, default=100)
@@ -107,14 +130,18 @@ if __name__ == "__main__":
     parser.add_argument("--persons", type=int, default=10)
     parser.add_argument("--journeys", type=int, default=2, help="journeys per person")
     parser.add_argument("--warmup", type=int, default=300)
-    parser.add_argument("--draws", type=int, default=500)
+    parser.add_argument("--draws", type=int, default=1000)
     parser.add_argument("--dial", action="store_true", help="ratings from a dial that is held")
     parser.add_argument("--summarise", nargs="+", help="tables of ranks to summarise")
+    parser.add_argument("--figure", help="file for the figure of the summarised ranks")
     parser.add_argument("--out", default="ranks.csv")
     args = parser.parse_args()
     if args.summarise:
-        summary = summarise(pd.concat([pd.read_csv(f) for f in args.summarise]))
+        table = pd.concat([pd.read_csv(f) for f in args.summarise])
+        summary = summarise(table)
         summary.to_csv(args.out, index=False)
+        if args.figure:
+            figure(table, args.figure)
         raise SystemExit(print(summary.to_string(index=False)))
     logging.getLogger("simuk").setLevel(logging.WARNING)
     # Every simulation has the same program, so a cache saves the compilation.

@@ -64,7 +64,8 @@ jobs:
       - name: Summarise
         run: |
           cd ranks && mkdir planned && mv ranks_11_* ranks_12_* planned
-          python ../examples/statespace_calibration.py --summarise ranks_*.csv --out calibration.csv
+          python ../examples/statespace_calibration.py --summarise ranks_*.csv \
+            --out calibration.csv --figure calibration.png
           python ../examples/statespace_calibration.py --summarise planned/*.csv --out planned.csv
           for f in calibration planned; do
             { echo "### $f"; echo '```'; cat $f.csv; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
@@ -87,7 +88,7 @@ jobs:
           pip install -e ".[examples]"
           pip install "motion-sickness-benchmark @ git+https://github.com/M-Colley/motion-sickness-benchmark"
       - name: Fit
-        run: python examples/glasgow_statespace.py --warmup 400 --draws 1000 --out glasgow
+        run: python examples/glasgow_statespace.py --warmup 500 --draws 2000 --out glasgow
       - name: Report
         run: |
           for f in glasgow/*.csv; do

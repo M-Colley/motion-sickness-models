@@ -1,18 +1,24 @@
 """Hierarchical Bayesian state-space model of sickness ratings.
 
-The model is the leaky dose with a personal gain, in which the dose is not known exactly.
+The model is the leaky dose with a personal level, in which the dose is not known exactly.
 It needs the optional extra ``bayes`` (NumPyro for the sampler, dynamax for the forward
 algorithm). All times are in minutes, and the drive has the mean 1 over the minutes in motion.
 
-With ``a = exp(-step / tau)``, journey ``j`` of a person has
+With ``a = exp(-step / tau)``, a journey has
 
 * dose ``d_t = a d_{t-1} + tau (1 - a) u_t``, which is ``accumulators.LeakyDose`` with gain 1
-  at the end of the step for a drive ``u_t`` that is constant within the step,
-* deviation ``e_t = a e_{t-1} + sd_dose sqrt(tau (1 - a^2) / 2) w_t`` with standard normal
-  ``w_t``, the dose that the recorded drive misses,
-* state ``s_t = gain_j (d_t + e_t) + s_0 a^t`` on the scale of the ratings, and
+  at the end of the step for a drive ``u_t`` that is constant within the step. It is divided by
+  the dose after ``REFERENCE`` minutes of average drive,
+* deviation ``e_t``, the part of the dose that the recorded drive misses. It is an autoregressive
+  process with the persistence ``a`` that starts at 0 and has the standard deviation ``missed``
+  after ``REFERENCE`` minutes,
+* state ``s_t = level (d_t + e_t) + s_0 a^t`` on the scale of the ratings, where ``s_0`` is the
+  rating before departure, and
 * rating ``y_t = k`` if the state plus normal noise lies between ``k - 1/2`` and ``k + 1/2``.
   The lowest and the highest category are open.
+
+The level of a journey varies around the level of the person, and the level of a person varies
+around the population, both on the log scale.
 
 The deviation moves on a grid (Tauchen 1986, doi:10.1016/0165-1765(86)90168-0). The forward
 algorithm sums over the grid, so the likelihood of the gridded model is exact, and the sampler
@@ -21,6 +27,7 @@ never sees the state.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -32,22 +39,33 @@ import numpyro.distributions as dist
 from dynamax.hidden_markov_model import HMMPosteriorFiltered, hmm_filter
 from jax.scipy.stats import norm
 from numpyro.distributions import constraints
+from numpyro.infer.reparam import LocScaleReparam
 
 GRID_LIMIT = 4.0
-"""Half-width of the grid in stationary standard deviations of the deviation."""
+"""Half-width of the grid in standard deviations of the process at the last step."""
 REFERENCE = 20.0
 """Minutes of average drive after which the level of a person is defined."""
 
 
-def transition_matrix(persistence: Any, n_states: int) -> tuple[jax.Array, jax.Array]:
-    """Grid and transition matrix of a first-order autoregressive process with unit variance.
+def transition_matrix(
+    persistence: Any, steps: int, n_states: int | None = None
+) -> tuple[jax.Array, jax.Array]:
+    """Grid and transition matrix of a first-order autoregressive process.
+
+    The process starts at 0 and has the stationary variance 1. The grid covers ``GRID_LIMIT``
+    standard deviations of the process after ``steps`` steps. This variance is at most ``steps``
+    times the variance of one innovation. The default number of points therefore keeps the spacing
+    below one standard deviation of an innovation for every persistence.
 
     Rounding to a grid with spacing ``h`` adds the variance ``h^2 / 12`` in every step (Sheppard's
-    correction), so the innovations are drawn with that much less variance. Their standard
-    deviation cannot fall below ``h / 2``, where rounding would start to bias the mean.
+    correction), so the innovations are drawn with that much less variance.
     """
-    grid, spacing = jnp.linspace(-GRID_LIMIT, GRID_LIMIT, n_states, retstep=True)
+    n_states = n_states or 2 * math.ceil(GRID_LIMIT * math.sqrt(steps)) + 1
+    limit = GRID_LIMIT * jnp.sqrt(1.0 - persistence ** (2 * steps))
+    grid = jnp.linspace(-limit, limit, n_states)
+    spacing = grid[1] - grid[0]
     edges = (grid[1:] + grid[:-1]) / 2.0
+    # The lower limit matters only for fewer points than the default.
     variance = jnp.maximum(1.0 - persistence**2 - spacing**2 / 12.0, spacing**2 / 4.0)
     below = norm.cdf((edges - persistence * grid[:, None]) / jnp.sqrt(variance))
     return grid, jnp.diff(below, axis=1, prepend=0.0, append=1.0)
@@ -80,8 +98,7 @@ class LatentStateRatings(dist.Distribution):
         dial that keeps its position. Use 1 if every rating was asked for.
     lapse : probability that a new rating is random, which bounds the influence of one rating.
     top : highest category.
-    n_states : odd number of grid points. With 31 points the process is represented correctly
-        for a persistence up to 0.985, a time constant of 66 steps.
+    n_states : odd number of grid points, chosen from the number of steps by default.
     """
 
     arg_constraints = {  # noqa: RUF012 (the interface of NumPyro)
@@ -107,7 +124,7 @@ class LatentStateRatings(dist.Distribution):
         lapse: Any = 1e-3,
         *,
         top: int = 10,
-        n_states: int = 31,
+        n_states: int | None = None,
         validate_args: bool | None = None,
     ) -> None:
         self.location = jnp.asarray(location)
@@ -127,16 +144,23 @@ class LatentStateRatings(dist.Distribution):
         previous = jnp.take_along_axis(
             jnp.concatenate([self.first[..., None], value], axis=-1), last, axis=-1
         )
-        spacing = grid[1] - grid[0]
-        edges = jnp.append(grid - spacing / 2.0, grid[-1] + spacing / 2.0)
-        edges = self.location[..., None] + self.scale[..., None, None] * edges
-        width = self.scale[..., None, None] * spacing
+        # The probability is the mean over a window as wide as the grid cell. This adds the variance
+        # of the window to the rating noise, so the noise has that much less. In narrow windows the
+        # difference below would lose its digits in single precision.
+        centre = self.location[..., None] + self.scale[..., None, None] * grid
+        width = self.scale[..., None, None] * (grid[1] - grid[0])
+        width = jnp.maximum(width, self.noise / 2.0)
+        noise = jnp.sqrt(jnp.maximum(self.noise**2 - width**2 / 12.0, self.noise**2 / 4.0))
+        half = width / (2.0 * noise)
+
+        def area(z):
+            """Integral of the normal distribution function."""
+            return z * norm.cdf(z) + norm.pdf(z)
 
         def below(threshold):
-            """Mean probability over each grid cell that the noisy state is below the threshold."""
-            z = (threshold - edges) / self.noise
-            area = self.noise * (z * norm.cdf(z) + norm.pdf(z))  # integral of the normal CDF
-            return -jnp.diff(area, axis=-1) / width
+            """Probability that the noisy state is below the threshold, for each grid point."""
+            z = (threshold - centre) / noise
+            return (area(z + half) - area(z - half)) / (2.0 * half)
 
         y = value[..., None]
         upper = jnp.where(y >= self.top, 1.0, below(y + 0.5))
@@ -149,10 +173,10 @@ class LatentStateRatings(dist.Distribution):
     def filter(self, value: Any) -> HMMPosteriorFiltered:
         """Forward algorithm: state probabilities on the grid and the log likelihood."""
         value = jnp.broadcast_to(value, self.batch_shape + self.event_shape)
-        grid, move = transition_matrix(self.persistence, self.n_states)
+        grid, move = transition_matrix(self.persistence, self.event_shape[0], self.n_states)
         log_p = jnp.log(self._rating_probability(value, grid))
         log_p = jnp.where(self.rated[..., None], log_p, 0.0)
-        start = move[self.n_states // 2]  # the deviation is 0 before the first step
+        start = move[len(grid) // 2]  # the deviation is 0 before the first step
         run = hmm_filter
         for _ in self.batch_shape:
             run = jax.vmap(run, in_axes=(None, None, 0))
@@ -162,28 +186,26 @@ class LatentStateRatings(dist.Distribution):
         return self.filter(value).marginal_loglik
 
     def sample(self, key: jax.Array, sample_shape: tuple[int, ...] = ()) -> jax.Array:
+        """Simulate the process itself, without the grid."""
         shape = tuple(sample_shape) + self.batch_shape
-        grid, move = transition_matrix(self.persistence, self.n_states)
-        log_move = jnp.log(move)
+        innovation = jnp.sqrt(1.0 - self.persistence**2)
 
         def advance(carry, step):
-            state, previous = carry
+            deviation, previous = carry
             key, location, rated = step
             k_state, k_noise, k_report, k_lapse, k_random = jax.random.split(key, 5)
-            state = jax.random.categorical(k_state, log_move[state])
-            noisy = location + self.scale * grid[state]
+            deviation = self.persistence * deviation
+            deviation = deviation + innovation * jax.random.normal(k_state, shape)
+            noisy = location + self.scale * deviation
             noisy = noisy + self.noise * jax.random.normal(k_noise, shape)
             new = jnp.clip(jnp.round(noisy), 0, self.top).astype(int)
             anything = jax.random.randint(k_random, shape, 0, self.top + 1)
             new = jnp.where(jax.random.bernoulli(k_lapse, self.lapse, shape), anything, new)
             is_new = rated & jax.random.bernoulli(k_report, self.report, shape)
             rating = jnp.where(is_new, new, previous)
-            return (state, rating), rating
+            return (deviation, rating), rating
 
-        start = (
-            jnp.full(shape, self.n_states // 2),
-            jnp.broadcast_to(self.first, shape).astype(int),
-        )
+        start = jnp.zeros(shape), jnp.broadcast_to(self.first, shape).astype(int)
         steps = (
             jax.random.split(key, self.event_shape[0]),
             jnp.moveaxis(self.location, -1, 0),
@@ -228,10 +250,10 @@ def rated_dose_model(
     step: float = 1.0,
     dial: bool = False,
     priors: Priors | None = None,
-    n_states: int = 31,
+    n_states: int | None = None,
     top: int = 10,
 ) -> None:
-    """NumPyro model of ``journeys x steps`` ratings with personal gains.
+    """NumPyro model of ``journeys x steps`` ratings with a level per person and per journey.
 
     Parameters
     ----------
@@ -244,6 +266,7 @@ def rated_dose_model(
     rating : ratings at the end of every step, or None to simulate them.
     step : length of a step in minutes.
     dial : True if the ratings come from a dial that keeps its position between changes.
+    n_states : odd number of grid points, chosen from the number of steps by default.
     """
     p = priors or Priors()
     person = np.asarray(person)
@@ -278,7 +301,12 @@ def rated_dose_model(
     reference = tau * (1.0 - jnp.exp(-REFERENCE / tau))  # dose after REFERENCE minutes
     dose = leaky_dose(drive, tau, step) / reference
     spread = missed / jnp.sqrt(1.0 - jnp.exp(-2.0 * REFERENCE / tau))  # stationary SD
-    with numpyro.plate("journeys", n_journeys):
+    # The ratings of a journey say more about its level the higher they are. The sampler therefore
+    # moves relative to the level of the person (non-centred) if all ratings are 0, and on the
+    # scale of the level itself (centred) to a growing extent for higher ratings.
+    highest = 0.0 if rating is None else jnp.where(rated, rating, 0).max(axis=1)
+    centring = {"log_journey": LocScaleReparam(highest / (highest + 2.0))}
+    with numpyro.plate("journeys", n_journeys), numpyro.handlers.reparam(config=centring):
         log_journey = numpyro.sample("log_journey", dist.Normal(mean_journey, sd_journey))
         level_journey = jnp.exp(log_journey)
         numpyro.sample(

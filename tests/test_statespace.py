@@ -26,18 +26,31 @@ LOCATION = np.array([0.3, 0.9, 1.6, 2.0])
 RATED = np.array([True, False, True, True])
 
 
-def series(location=LOCATION, rated=RATED, **kwargs):
-    defaults = dict(scale=0.8, persistence=0.9, noise=0.3, first=1, report=0.7)
-    return LatentStateRatings(location, rated=rated, **(defaults | kwargs))
+def series(location=LOCATION, rated=RATED, scale=0.8, persistence=0.9, **kwargs):
+    defaults = dict(noise=0.3, first=1, report=0.7)
+    return LatentStateRatings(location, scale, persistence, rated=rated, **(defaults | kwargs))
 
 
-@pytest.mark.parametrize("persistence", [0.7, 0.92, 0.985])
-def test_grid_has_the_moments_of_the_process(persistence):
-    grid, move = (np.asarray(x, dtype=float) for x in transition_matrix(persistence, 31))
+@pytest.mark.parametrize("tau", [2.0, 20.0, 500.0])
+def test_grid_has_the_moments_of_the_process(tau):
+    persistence = np.exp(-1.0 / tau)
+    grid, move = (np.asarray(x, dtype=float) for x in transition_matrix(persistence, 40))
     np.testing.assert_allclose(move.sum(axis=1), 1.0, atol=1e-6)
-    assert move[20] @ grid == pytest.approx(persistence * grid[20], rel=1e-3)
-    p = np.linalg.matrix_power(move, 10)[15]
-    assert p @ grid**2 == pytest.approx(1.0 - persistence**20, rel=5e-3)
+    k = 3 * len(grid) // 4
+    assert move[k] @ grid == pytest.approx(persistence * grid[k], rel=1e-3)
+    p = np.linalg.matrix_power(move, 40)[len(grid) // 2]
+    assert p @ grid**2 == pytest.approx(1.0 - persistence**80, rel=5e-3)
+
+
+@pytest.mark.parametrize("tau", [5.0, 50.0, 500.0])
+def test_default_grid_is_fine_enough(tau):
+    """Four times as many points change the log likelihood of a journey by less than 0.2."""
+    steps, a = 62, np.exp(-1.0 / tau)
+    location = 2.0 * np.arange(1, steps + 1) / 20.0
+    scale = np.linspace(0.3, 1.5, 6) / np.sqrt(1.0 - a**40)  # SD after 20 steps
+    d = partial(series, np.tile(location, (6, 1)), np.ones(steps, bool), scale, a, noise=0.1)
+    y = d().sample(KEY)
+    np.testing.assert_allclose(d().log_prob(y), d(n_states=257).log_prob(y), atol=0.2)
 
 
 def test_dose_equals_the_leaky_dose_accumulator():
@@ -51,7 +64,7 @@ def test_dose_equals_the_leaky_dose_accumulator():
 def test_likelihood_equals_the_sum_over_all_paths():
     d = series(n_states=5)
     y = jnp.array([1, 0, 1, 3])
-    grid, move = transition_matrix(d.persistence, 5)
+    grid, move = transition_matrix(d.persistence, 4, 5)
     p = np.where(RATED[:, None], d._rating_probability(y, grid), 1.0)
     total = 0.0
     for path in itertools.product(range(5), repeat=4):
@@ -69,8 +82,18 @@ def test_probabilities_of_all_ratings_sum_to_one(report):
     assert float(jnp.exp(jax.vmap(d.log_prob)(y)).sum()) == pytest.approx(1.0, abs=1e-5)
 
 
-def test_grid_reproduces_the_continuous_process():
-    """Importance sampling with paths of the process without a grid gives the same likelihood."""
+@pytest.mark.parametrize("scale", [1e-3, 1e-6, 1e-9])
+def test_gradient_is_stable_for_low_levels(scale):
+    """A level close to 0 has hardly any effect on ratings of 0, in single precision too."""
+
+    def log_prob(log_level):
+        level = jnp.exp(log_level)
+        return series(level * LOCATION, scale=level, first=0).log_prob(jnp.zeros(4, int))
+
+    assert abs(jax.grad(log_prob)(jnp.log(scale))) < 10 * scale
+
+
+def test_likelihood_equals_importance_sampling_without_a_grid():
     d, y, n = series(), jnp.array([1, 0, 2, 2]), 400_000
     shocks = np.random.default_rng(1).normal(size=(n, 4)) * np.sqrt(1.0 - 0.9**2)
     e, weight = np.zeros(n), np.ones(n)
@@ -106,7 +129,7 @@ def test_sampler_recovers_simulated_levels():
         person=np.arange(persons),
         first=np.zeros(persons, int),
     )
-    model = partial(rated_dose_model, n_states=21, **design)
+    model = partial(rated_dose_model, **design)
     truth = dict(level=1.5, tau=12.0, missed=0.2, noise=0.3, lapse=0.001)
     truth |= dict(sd_person=0.8, sd_journey=0.1)
     truth["log_person"] = np.log(1.5) + np.linspace(-1.2, 1.2, persons)
