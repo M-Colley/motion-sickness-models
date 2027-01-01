@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -32,10 +32,10 @@ jobs:
           cache: pip
       - run: pip install -e ".[examples]"
       - name: Simulate and fit
-        # Parts 1 to 10 check the calibration, 20 simulations each. Parts 11 and 12 simulate
-        # 48 journeys without a cue, the planned number of a road study, to see what it can learn.
+        # Parts 1 to 10 check the calibration, 20 simulations each. Parts 11 to 14 simulate 48
+        # journeys without a cue, the planned number of a road study, 8 simulations each.
         run: |
-          if [ ${{ matrix.part }} -le 10 ]; then n=5; study="--dial"; else n=3; study="--persons 48 --journeys 1"; fi
+          if [ ${{ matrix.part }} -le 10 ]; then n=5; study="--dial"; else n=2; study="--persons 48 --journeys 1"; fi
           for k in 1 2 3 4; do
             python examples/statespace_calibration.py $study --simulations $n \
               --seed ${{ matrix.part }}$k --out ranks_${{ matrix.part }}_$k.csv &
@@ -63,7 +63,7 @@ jobs:
           merge-multiple: true
       - name: Summarise
         run: |
-          cd ranks && mkdir planned && mv ranks_11_* ranks_12_* planned
+          cd ranks && mkdir planned && mv ranks_1[1-4]_* planned
           python ../examples/statespace_calibration.py --summarise ranks_*.csv \
             --out calibration.csv --figure calibration.png
           python ../examples/statespace_calibration.py --summarise planned/*.csv --out planned.csv

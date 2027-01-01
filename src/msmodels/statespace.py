@@ -9,9 +9,9 @@ With ``a = exp(-step / tau)``, a journey has
 * dose ``d_t = a d_{t-1} + tau (1 - a) u_t``, which is ``accumulators.LeakyDose`` with gain 1
   at the end of the step for a drive ``u_t`` that is constant within the step. It is divided by
   the dose after ``REFERENCE`` minutes of average drive,
-* deviation ``e_t``, the part of the dose that the recorded drive misses. It is an autoregressive
-  process with the persistence ``a`` that starts at 0 and has the standard deviation ``missed``
-  after ``REFERENCE`` minutes,
+* deviation ``e_t = a e_{t-1} + w_t`` with normal ``w_t``, the part of the dose that the recorded
+  drive misses. It starts at 0 and has the standard deviation ``missed`` after ``REFERENCE``
+  minutes,
 * state ``s_t = level (d_t + e_t) + s_0 a^t`` on the scale of the ratings, where ``s_0`` is the
   rating before departure, and
 * rating ``y_t = k`` if the state plus normal noise lies between ``k - 1/2`` and ``k + 1/2``.
@@ -39,44 +39,46 @@ import numpyro.distributions as dist
 from dynamax.hidden_markov_model import HMMPosteriorFiltered, hmm_filter
 from jax.scipy.stats import norm
 from numpyro.distributions import constraints
+from numpyro.handlers import reparam
 from numpyro.infer.reparam import LocScaleReparam
 
 GRID_LIMIT = 4.0
 """Half-width of the grid in standard deviations of the process at the last step."""
+MIN_LAPSE = 1e-4
+"""Smallest probability of a random rating. It hides the rounding errors of single precision."""
 REFERENCE = 20.0
 """Minutes of average drive after which the level of a person is defined."""
 
 
 def transition_matrix(
-    persistence: Any, steps: int, n_states: int | None = None
+    tau: Any, steps: int, n_states: int | None = None
 ) -> tuple[jax.Array, jax.Array]:
-    """Grid and transition matrix of a first-order autoregressive process.
+    """Grid and transition matrix of an autoregressive process with the time constant ``tau``.
 
-    The process starts at 0 and has the stationary variance 1. The grid covers ``GRID_LIMIT``
-    standard deviations of the process after ``steps`` steps. This variance is at most ``steps``
-    times the variance of one innovation. The default number of points therefore keeps the spacing
-    below one standard deviation of an innovation for every persistence.
+    Time runs in steps. The process starts at 0 and has the stationary variance 1. The grid covers
+    ``GRID_LIMIT`` standard deviations of the process after ``steps`` steps. This variance is at
+    most ``steps`` times the variance of one innovation. The default number of points therefore
+    keeps the spacing below one standard deviation of an innovation for every ``tau``.
 
     Rounding to a grid with spacing ``h`` adds the variance ``h^2 / 12`` in every step (Sheppard's
     correction), so the innovations are drawn with that much less variance.
     """
     n_states = n_states or 2 * math.ceil(GRID_LIMIT * math.sqrt(steps)) + 1
-    limit = GRID_LIMIT * jnp.sqrt(1.0 - persistence ** (2 * steps))
+    limit = GRID_LIMIT * jnp.sqrt(-jnp.expm1(-2.0 * steps / tau))
     grid = jnp.linspace(-limit, limit, n_states)
     spacing = grid[1] - grid[0]
     edges = (grid[1:] + grid[:-1]) / 2.0
     # The lower limit matters only for fewer points than the default.
-    variance = jnp.maximum(1.0 - persistence**2 - spacing**2 / 12.0, spacing**2 / 4.0)
-    below = norm.cdf((edges - persistence * grid[:, None]) / jnp.sqrt(variance))
+    variance = jnp.maximum(-jnp.expm1(-2.0 / tau) - spacing**2 / 12.0, spacing**2 / 4.0)
+    below = norm.cdf((edges - jnp.exp(-1.0 / tau) * grid[:, None]) / jnp.sqrt(variance))
     return grid, jnp.diff(below, axis=1, prepend=0.0, append=1.0)
 
 
 def leaky_dose(drive: Any, tau: Any, step: float = 1.0) -> jax.Array:
     """Leaky dose at the end of every step for a drive of shape ``(..., steps)``."""
-    a = jnp.exp(-step / tau)
 
     def advance(dose, u):
-        dose = a * dose + tau * (1.0 - a) * u
+        dose = jnp.exp(-step / tau) * dose - tau * jnp.expm1(-step / tau) * u
         return dose, dose
 
     drive = jnp.moveaxis(jnp.asarray(drive), -1, 0)
@@ -90,13 +92,14 @@ class LatentStateRatings(dist.Distribution):
     ----------
     location : expected state at every step, shape ``(..., steps)``.
     scale : stationary standard deviation of the state around ``location``, one per series.
-    persistence : autocorrelation of the state over one step, shared by all series.
+    tau : time constant of the state in steps, shared by all series.
     noise : standard deviation of the rating noise, in rating points.
     rated : True where a rating exists. Values at other steps are ignored.
     first : rating before the first step, one per series.
     report : probability that a rating is new. Otherwise it repeats the previous one, as with a
         dial that keeps its position. Use 1 if every rating was asked for.
-    lapse : probability that a new rating is random, which bounds the influence of one rating.
+    lapse : probability that a new rating is random, at least ``MIN_LAPSE``. It bounds the
+        influence of a single rating.
     top : highest category.
     n_states : odd number of grid points, chosen from the number of steps by default.
     """
@@ -104,7 +107,7 @@ class LatentStateRatings(dist.Distribution):
     arg_constraints = {  # noqa: RUF012 (the interface of NumPyro)
         "location": constraints.real_vector,
         "scale": constraints.positive,
-        "persistence": constraints.unit_interval,
+        "tau": constraints.positive,
         "noise": constraints.positive,
         "report": constraints.unit_interval,
     }
@@ -116,7 +119,7 @@ class LatentStateRatings(dist.Distribution):
         self,
         location: Any,
         scale: Any,
-        persistence: Any,
+        tau: Any,
         noise: Any,
         rated: Any,
         first: Any,
@@ -130,10 +133,10 @@ class LatentStateRatings(dist.Distribution):
         self.location = jnp.asarray(location)
         batch, event = self.location.shape[:-1], self.location.shape[-1:]
         self.scale = jnp.broadcast_to(scale, batch)
-        self.persistence, self.noise, self.report = persistence, noise, report
+        self.tau, self.noise, self.report = tau, noise, report
         self.rated = jnp.broadcast_to(rated, batch + event)
         self.first = jnp.broadcast_to(first, batch)
-        self.top, self.lapse, self.n_states = top, lapse, n_states
+        self.top, self.lapse, self.n_states = top, jnp.maximum(lapse, MIN_LAPSE), n_states
         super().__init__(batch, event, validate_args=validate_args)
 
     def _rating_probability(self, value: jax.Array, grid: jax.Array) -> jax.Array:
@@ -160,7 +163,9 @@ class LatentStateRatings(dist.Distribution):
         def below(threshold):
             """Probability that the noisy state is below the threshold, for each grid point."""
             z = (threshold - centre) / noise
-            return (area(z + half) - area(z - half)) / (2.0 * half)
+            tail = -jnp.abs(z)  # the lower tail keeps its digits
+            mean = (area(tail + half) - area(tail - half)) / (2.0 * half)
+            return jnp.where(z > 0.0, 1.0 - mean, mean)
 
         y = value[..., None]
         upper = jnp.where(y >= self.top, 1.0, below(y + 0.5))
@@ -173,7 +178,7 @@ class LatentStateRatings(dist.Distribution):
     def filter(self, value: Any) -> HMMPosteriorFiltered:
         """Forward algorithm: state probabilities on the grid and the log likelihood."""
         value = jnp.broadcast_to(value, self.batch_shape + self.event_shape)
-        grid, move = transition_matrix(self.persistence, self.event_shape[0], self.n_states)
+        grid, move = transition_matrix(self.tau, self.event_shape[0], self.n_states)
         log_p = jnp.log(self._rating_probability(value, grid))
         log_p = jnp.where(self.rated[..., None], log_p, 0.0)
         start = move[len(grid) // 2]  # the deviation is 0 before the first step
@@ -188,13 +193,13 @@ class LatentStateRatings(dist.Distribution):
     def sample(self, key: jax.Array, sample_shape: tuple[int, ...] = ()) -> jax.Array:
         """Simulate the process itself, without the grid."""
         shape = tuple(sample_shape) + self.batch_shape
-        innovation = jnp.sqrt(1.0 - self.persistence**2)
+        innovation = jnp.sqrt(-jnp.expm1(-2.0 / self.tau))
 
         def advance(carry, step):
             deviation, previous = carry
             key, location, rated = step
             k_state, k_noise, k_report, k_lapse, k_random = jax.random.split(key, 5)
-            deviation = self.persistence * deviation
+            deviation = jnp.exp(-1.0 / self.tau) * deviation
             deviation = deviation + innovation * jax.random.normal(k_state, shape)
             noisy = location + self.scale * deviation
             noisy = noisy + self.noise * jax.random.normal(k_noise, shape)
@@ -291,22 +296,21 @@ def rated_dose_model(
         effect = dist.Normal(0.0, p.effect).expand([x.shape[1]]).to_event(1)
         return x @ numpyro.sample(name, effect)
 
+    # Coordinates in which the sampler moves well. They leave the posterior unchanged. A single
+    # journey says little about its own level, so the sampler uses the distance from the mean in
+    # standard deviations (non-centred). Persons have several journeys and lie half way between
+    # this form and the level itself.
+    half, full = LocScaleReparam(0.5), LocScaleReparam(0.0)
     mean_person = jnp.log(level) + shift("effect_trait", traits)
-    with numpyro.plate("persons", n_persons):
+    with numpyro.plate("persons", n_persons), reparam(config={"log_person": half}):
         log_person = numpyro.sample("log_person", dist.Normal(mean_person, sd_person))
     mean_journey = log_person[person] + shift("effect_condition", conditions)
 
-    persistence = jnp.exp(-step / tau)
-    decay = persistence ** jnp.arange(1, jnp.shape(drive)[1] + 1)
-    reference = tau * (1.0 - jnp.exp(-REFERENCE / tau))  # dose after REFERENCE minutes
+    decay = jnp.exp(-step * jnp.arange(1, jnp.shape(drive)[1] + 1) / tau)
+    reference = -tau * jnp.expm1(-REFERENCE / tau)  # dose after REFERENCE minutes
     dose = leaky_dose(drive, tau, step) / reference
-    spread = missed / jnp.sqrt(1.0 - jnp.exp(-2.0 * REFERENCE / tau))  # stationary SD
-    # The ratings of a journey say more about its level the higher they are. The sampler therefore
-    # moves relative to the level of the person (non-centred) if all ratings are 0, and on the
-    # scale of the level itself (centred) to a growing extent for higher ratings.
-    highest = 0.0 if rating is None else jnp.where(rated, rating, 0).max(axis=1)
-    centring = {"log_journey": LocScaleReparam(highest / (highest + 2.0))}
-    with numpyro.plate("journeys", n_journeys), numpyro.handlers.reparam(config=centring):
+    spread = missed / jnp.sqrt(-jnp.expm1(-2.0 * REFERENCE / tau))  # stationary SD
+    with numpyro.plate("journeys", n_journeys), reparam(config={"log_journey": full}):
         log_journey = numpyro.sample("log_journey", dist.Normal(mean_journey, sd_journey))
         level_journey = jnp.exp(log_journey)
         numpyro.sample(
@@ -314,7 +318,7 @@ def rated_dose_model(
             LatentStateRatings(
                 location=level_journey[:, None] * dose + jnp.asarray(first)[:, None] * decay,
                 scale=level_journey * spread,
-                persistence=persistence,
+                tau=tau / step,
                 noise=noise,
                 rated=rated,
                 first=first,

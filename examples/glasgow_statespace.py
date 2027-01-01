@@ -20,7 +20,7 @@ import jax
 import numpy as np
 import numpyro
 import pandas as pd
-from numpyro.infer import MCMC, NUTS, Predictive
+from numpyro.infer import MCMC, NUTS, Predictive, init_to_median
 
 numpyro.set_host_device_count(4)  # parallel chains, has no effect after the import of dynamax
 
@@ -84,6 +84,7 @@ def fit(
         partial(rated_dose_model, dial=True, **design),
         target_accept_prob=0.9,
         max_tree_depth=(6, 10),
+        init_strategy=init_to_median,
     )
     mcmc = MCMC(kernel, num_warmup=warmup, num_samples=draws, num_chains=4)
     mcmc.run(jax.random.PRNGKey(seed), rating=rating, extra_fields=("diverging", "num_steps"))
@@ -282,11 +283,9 @@ def write(out: Path, rows, design, rating, warmup: int, draws: int, seed: int) -
     extra = mcmc.get_extra_fields()
     print("divergences:", int(extra["diverging"].sum()))
     table, simulated = checks(mcmc, design, rating)
-    people = persons(mcmc, rows)
     population(mcmc, design).round(4).to_csv(out / "glasgow_population.csv", index=False)
-    people.round(4).to_csv(out / "glasgow_persons.csv", index=False)
     table.round(4).to_csv(out / "glasgow_checks.csv", index=False)
-    figure(out / "glasgow.png", design, rating, simulated, people)
+    figure(out / "glasgow.png", design, rating, simulated, persons(mcmc, rows))
     return mcmc
 
 

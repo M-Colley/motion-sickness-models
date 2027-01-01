@@ -45,7 +45,7 @@ The deviation moves on a grid (Tauchen 1986, [doi](https://doi.org/10.1016/0165-
 2. Rounding to the grid adds the variance `h^2 / 12` in every step. The change `w_t` is drawn with that much less variance (Sheppard's correction).
 3. The probability of a rating is the mean over the grid cell. The mean adds the same variance to the rating noise, so the noise has that much less.
 
-Simulated ratings come from the process without a grid. The level of a journey is sampled relative to the level of the person if its ratings stay at 0, and on its own scale to a growing extent for higher ratings. This helps the sampler and leaves the model unchanged.
+Simulated ratings come from the process without a grid.
 
 `tests/test_statespace.py` compares
 

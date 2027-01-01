@@ -19,7 +19,7 @@ import jax
 import numpy as np
 import pandas as pd
 import simuk
-from numpyro.infer import NUTS, Predictive
+from numpyro.infer import NUTS, Predictive, init_to_median
 from scipy.stats import kstest, kstwo
 
 from msmodels.statespace import rated_dose_model
@@ -51,7 +51,7 @@ def calibrate(
     settings = dict(num_warmup=warmup, num_samples=draws, thinning=5)
     model = partial(rated_dose_model, dial=dial, **design)
     sbc = simuk.SBC(
-        NUTS(model, target_accept_prob=0.9),
+        NUTS(model, target_accept_prob=0.9, init_strategy=init_to_median),
         num_simulations=simulations,
         seed=seed,
         sample_kwargs=settings | dict(jit_model_args=True, progress_bar=False),
