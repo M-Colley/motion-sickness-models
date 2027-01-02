@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2027-01-02)
 
 ### Added
 - `msmodels.statespace`, a hierarchical Bayesian state-space model of ratings (optional extra `bayes`, NumPyro and dynamax). The latent state is the leaky dose with a personal level, and the forward algorithm gives the exact likelihood of the ordinal ratings on a grid.
